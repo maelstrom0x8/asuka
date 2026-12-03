@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: asuka
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
