@@ -1,3 +1,7 @@
+@import "@fontsource/iosevka/400.css";
+@import "@fontsource/iosevka/600.css";
+@import "./tokens.css";
+
 @font-face {
   font-family: "Titillium Web";
   src: url("./assets/fonts/Titillium_Web/TitilliumWeb-ExtraLight.ttf") format("truetype");

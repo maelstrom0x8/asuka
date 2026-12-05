@@ -1,0 +1,108 @@
+package com.iohaus.asuka.engine;
+
+import com.iohaus.asuka.excavation.ImpliedBound;
+import com.iohaus.asuka.excavation.LifecycleStage;
+import com.iohaus.asuka.excavation.TemporalArithmetic;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.PriorityQueue;
+
+public final class BoundsComputer {
+
+    private record ReweightedEdge(int to, long weight) {
+    }
+
+    private record QueueEntry(int vertex, long distance) {
+    }
+
+    public ImpliedBoundsResult compute(StnGraph graph, long[] potentials) {
+        Objects.requireNonNull(graph, "graph must not be null");
+        Objects.requireNonNull(potentials, "potentials must not be null");
+        int n = graph.vertexCount();
+        if (potentials.length != n) {
+            throw new IllegalArgumentException("potentials length must equal vertex count");
+        }
+
+        List<List<ReweightedEdge>> adjacency = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            adjacency.add(new ArrayList<>());
+        }
+        for (StnEdge edge : graph.allEdges()) {
+            long shifted = TemporalArithmetic.subtract(
+                    TemporalArithmetic.add(edge.weight(), potentials[edge.from()]),
+                    potentials[edge.to()]);
+            if (shifted < 0L) {
+                throw new IllegalArgumentException("Invalid potentials: negative reweighted edge");
+            }
+            adjacency.get(edge.from()).add(new ReweightedEdge(edge.to(), shifted));
+        }
+
+        long[][] distances = new long[n][n];
+        for (int s = 0; s < n; s++) {
+            long[] shiftedDist = runDijkstra(n, adjacency, s);
+            for (int v = 0; v < n; v++) {
+                if (shiftedDist[v] == ImpliedBoundsResult.UNREACHABLE) {
+                    distances[s][v] = ImpliedBoundsResult.UNREACHABLE;
+                } else {
+                    distances[s][v] = TemporalArithmetic.add(
+                            TemporalArithmetic.subtract(shiftedDist[v], potentials[s]),
+                            potentials[v]);
+                }
+            }
+        }
+
+        List<ImpliedBound> bounds = new ArrayList<>(graph.contextIds().size() * LifecycleStage.values().length);
+        for (String ctxId : graph.contextIds()) {
+            for (LifecycleStage stage : LifecycleStage.values()) {
+                int sIdx = graph.indexOf(ctxId, stage, EndpointKind.START);
+                int eIdx = graph.indexOf(ctxId, stage, EndpointKind.END);
+
+                long earliestStart = distances[sIdx][StnGraph.ORIGIN_INDEX] == ImpliedBoundsResult.UNREACHABLE
+                        ? Long.MIN_VALUE
+                        : TemporalArithmetic.negate(distances[sIdx][StnGraph.ORIGIN_INDEX]);
+                long latestStart = distances[StnGraph.ORIGIN_INDEX][sIdx];
+                long earliestEnd = distances[eIdx][StnGraph.ORIGIN_INDEX] == ImpliedBoundsResult.UNREACHABLE
+                        ? Long.MIN_VALUE
+                        : TemporalArithmetic.negate(distances[eIdx][StnGraph.ORIGIN_INDEX]);
+                long latestEnd = distances[StnGraph.ORIGIN_INDEX][eIdx];
+
+                long widthYears = (earliestStart != Long.MIN_VALUE && latestEnd != ImpliedBoundsResult.UNREACHABLE)
+                        ? TemporalArithmetic.subtract(latestEnd, earliestStart)
+                        : Long.MAX_VALUE;
+
+                bounds.add(new ImpliedBound(
+                        ctxId, stage, earliestStart, latestStart, earliestEnd, latestEnd, widthYears));
+            }
+        }
+
+        return new ImpliedBoundsResult(graph.indexByPoint(), distances, bounds);
+    }
+
+    private static long[] runDijkstra(int n, List<List<ReweightedEdge>> adjacency, int source) {
+        long[] dist = new long[n];
+        Arrays.fill(dist, ImpliedBoundsResult.UNREACHABLE);
+        dist[source] = 0L;
+
+        PriorityQueue<QueueEntry> queue = new PriorityQueue<>(
+                Comparator.comparingLong(QueueEntry::distance).thenComparingInt(QueueEntry::vertex));
+        queue.add(new QueueEntry(source, 0L));
+
+        while (!queue.isEmpty()) {
+            QueueEntry current = queue.poll();
+            if (current.distance() > dist[current.vertex()]) {
+                continue;
+            }
+            for (ReweightedEdge edge : adjacency.get(current.vertex())) {
+                long next = TemporalArithmetic.add(current.distance(), edge.weight());
+                if (next < dist[edge.to()]) {
+                    dist[edge.to()] = next;
+                    queue.add(new QueueEntry(edge.to(), next));
+                }
+            }
+        }
+        return dist;
+    }
+}
