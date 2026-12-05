@@ -1,0 +1,160 @@
+package com.iohaus.asuka.io;
+
+import com.iohaus.asuka.engine.TransitiveReducer;
+import com.iohaus.asuka.excavation.AssociationClaim;
+import com.iohaus.asuka.excavation.AssociationRole;
+import com.iohaus.asuka.excavation.CalibratedInterval;
+import com.iohaus.asuka.excavation.ClaimStatus;
+import com.iohaus.asuka.excavation.ConfidenceLevel;
+import com.iohaus.asuka.excavation.ConstraintType;
+import com.iohaus.asuka.excavation.Context;
+import com.iohaus.asuka.excavation.DatedSample;
+import com.iohaus.asuka.excavation.LifecycleStage;
+import com.iohaus.asuka.excavation.RelationClaim;
+import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.store.ExcavationRecord;
+import com.iohaus.asuka.store.ExcavationSnapshot;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ImportersAndExporterTest {
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void phaserImporterEnforcesSizeDepthRecordLimitsAndAcceptsCyclicStratigraphy() {
+        PhaserJsonImporter strictImporter = new PhaserJsonImporter(jsonMapper, 2048L, 2, 4);
+
+        byte[] oversized = new byte[2049];
+        assertThatThrownBy(() -> strictImporter.parseBytes(oversized))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("size limit");
+
+        byte[] tooDeep = "{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":1}}}}}".getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> strictImporter.parseBytes(tooDeep))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("depth");
+
+        String cyclicJson = """
+                {
+                  "excavation": {"id": "exc-cyc", "name": "Cyclic Site"},
+                  "contexts": [
+                    {"id": "c1", "code": "C1", "trench": "T1", "contextType": "DEPOSIT"},
+                    {"id": "c2", "code": "C2", "trench": "T1", "contextType": "DEPOSIT"}
+                  ],
+                  "relationClaims": [
+                    {"id": "r1", "fromContextId": "c1", "toContextId": "c2", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH"},
+                    {"id": "r2", "fromContextId": "c2", "toContextId": "c1", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH"}
+                  ]
+                }
+                """;
+        PhaserJsonImporter normalImporter = new PhaserJsonImporter(jsonMapper);
+        ExcavationSnapshot snapshot = normalImporter.parseBytes(cyclicJson.getBytes(StandardCharsets.UTF_8));
+        assertThat(snapshot.contexts()).hasSize(2);
+        assertThat(snapshot.relationClaims()).hasSize(2);
+    }
+
+    @Test
+    void hmdpImporterLoadsValidPackageAndRejectsPathTraversal() throws Exception {
+        Path pkg = tempDir.resolve("hmdp-valid");
+        Files.createDirectories(pkg);
+        Files.writeString(pkg.resolve("datapackage.json"), """
+                {
+                  "name": "site-hmdp",
+                  "title": "Site HMDP",
+                  "licenses": [{"name": "CC0-1.0"}],
+                  "resources": [
+                    {"name": "contexts", "path": "contexts.csv"},
+                    {"name": "relations", "path": "relations.csv"}
+                  ]
+                }
+                """);
+        Files.writeString(pkg.resolve("contexts.csv"), """
+                id,code,trench,contextType,description
+                c1,C-1,T1,DEPOSIT,"Lower clay, clean"
+                c2,C-2,T1,DEPOSIT,Upper floor
+                """);
+        Files.writeString(pkg.resolve("relations.csv"), """
+                id,fromContextId,toContextId,relationType,status,confidence,sourceQuote,recordedBy
+                r1,c2,c1,ABOVE,ACCEPTED,HIGH,"C-2 overlies C-1",E. Lindholm
+                """);
+
+        HmdpImporter importer = new HmdpImporter(jsonMapper);
+        ExcavationSnapshot snapshot = importer.parsePackage(pkg);
+        assertThat(snapshot.excavation().id()).isEqualTo("site-hmdp");
+        assertThat(snapshot.excavation().license()).isEqualTo("CC0-1.0");
+        assertThat(snapshot.contexts()).hasSize(2);
+        assertThat(snapshot.relationClaims()).hasSize(1);
+
+        Path traversalPkg = tempDir.resolve("hmdp-traversal");
+        Files.createDirectories(traversalPkg);
+        Files.writeString(tempDir.resolve("secret.csv"), "id,code,trench\nx,X,T1\n");
+        Files.writeString(traversalPkg.resolve("datapackage.json"), """
+                {
+                  "name": "evil",
+                  "resources": [{"name": "contexts", "path": "../secret.csv"}]
+                }
+                """);
+        assertThatThrownBy(() -> importer.parsePackage(traversalPkg))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("Path traversal");
+    }
+
+    @Test
+    void oxCalExporterEmitsRDateOnlyForRawLabMeasurementsAndRejectsCycles() {
+        OxCalCqlExporter exporter = new OxCalCqlExporter(new TransitiveReducer());
+        ExcavationRecord exc = new ExcavationRecord("exc-1", "Alder Ridge", "AR", "PHASER_JSON", "CC0-1.0");
+        Context c1 = new Context("c1", "C-1", "T1", "DEPOSIT", "");
+        Context c2 = new Context("c2", "C-2", "T1", "DEPOSIT", "");
+        RelationClaim above = new RelationClaim(
+                "r1", "c2", "c1", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+
+        DatedSample rawSample = new DatedSample(
+                "smp-raw", "f1", Optional.of("OxA-41201"), Optional.of("945 +/- 22 BP"),
+                Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                List.of(new CalibratedInterval(1030, 1155, 0.954)), 1030, 1155, true);
+        DatedSample calibratedOnly = new DatedSample(
+                "smp-cal", "f2", Optional.empty(), Optional.empty(),
+                Optional.empty(), "TYPOLOGY", 1.0,
+                List.of(new CalibratedInterval(1180, 1220, 1.0)), 1180, 1220, true);
+
+        AssociationClaim assocRaw = new AssociationClaim(
+                "a1", "smp-raw", "c1", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        AssociationClaim assocCalTpq = new AssociationClaim(
+                "a2", "smp-cal", "c2", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.TPQ, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+
+        ExcavationSnapshot snapshot = new ExcavationSnapshot(
+                exc, List.of(c1, c2), List.of(), List.of(), List.of(rawSample, calibratedOnly),
+                List.of(above), List.of(assocRaw, assocCalTpq), List.of());
+
+        String cql = exporter.export(snapshot);
+        assertThat(cql).contains("R_Date(\"OxA-41201\", 945, 22);");
+        assertThat(cql).contains("After(\"smp-cal\", 1180);");
+        assertThat(cql).doesNotContain("R_Date(\"smp-cal\"");
+
+        RelationClaim reverse = new RelationClaim(
+                "r2", "c1", "c2", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        ExcavationSnapshot cyclic = new ExcavationSnapshot(
+                exc, List.of(c1, c2), List.of(), List.of(), List.of(),
+                List.of(above, reverse), List.of(), List.of());
+        assertThatThrownBy(() -> exporter.export(cyclic)).isInstanceOf(ExportException.class);
+    }
+}

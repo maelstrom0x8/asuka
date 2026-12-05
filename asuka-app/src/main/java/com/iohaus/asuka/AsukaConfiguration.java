@@ -7,6 +7,9 @@ import com.iohaus.asuka.engine.NextInvestigationRanker;
 import com.iohaus.asuka.engine.QuickXplainConflictFinder;
 import com.iohaus.asuka.engine.StnGraphBuilder;
 import com.iohaus.asuka.engine.TransitiveReducer;
+import com.iohaus.asuka.io.HmdpImporter;
+import com.iohaus.asuka.io.OxCalCqlExporter;
+import com.iohaus.asuka.io.PhaserJsonImporter;
 import com.iohaus.asuka.store.AnalysisRunStore;
 import com.iohaus.asuka.store.ExcavationStore;
 import com.iohaus.asuka.store.RelateStore;
@@ -92,5 +95,20 @@ class AsukaConfiguration {
                 conflictFinder,
                 interpretationEvaluator,
                 investigationRanker);
+    }
+
+    @Bean
+    PhaserJsonImporter phaserJsonImporter(JsonMapper jsonMapper) {
+        return new PhaserJsonImporter(jsonMapper);
+    }
+
+    @Bean
+    HmdpImporter hmdpImporter(JsonMapper jsonMapper) {
+        return new HmdpImporter(jsonMapper);
+    }
+
+    @Bean
+    OxCalCqlExporter oxCalCqlExporter(TransitiveReducer transitiveReducer) {
+        return new OxCalCqlExporter(transitiveReducer);
     }
 }

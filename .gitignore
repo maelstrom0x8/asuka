@@ -23,6 +23,7 @@ asuka-console/node_modules
 !.vscode/extensions.json
 !.vscode/*.code-snippets
 !*.code-workspace
+data
 
 # Built Visual Studio Code Extensions
 *.vsix
