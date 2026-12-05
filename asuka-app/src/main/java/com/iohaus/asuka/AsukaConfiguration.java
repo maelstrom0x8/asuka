@@ -1,4 +1,4 @@
-package com.iohaus.asuka.app;
+package com.iohaus.asuka;
 
 import org.springframework.context.annotation.Configuration;
 

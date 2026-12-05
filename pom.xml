@@ -19,7 +19,6 @@
 
     <properties>
         <revision>0.1.0-SNAPSHOT</revision>
-        <rader.version>0.1.0</rader.version>
 
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

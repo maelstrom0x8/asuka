@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  
+  <path d="M 160 33.8562 A 80 80 0 0 1 160 166.1438 A 80 80 0 0 1 160 33.8562 Z" fill="#C50E7D" />
+
+  
+  <circle cx="115" cy="100" r="80" fill="none" stroke="#FFFFFF" stroke-width="3" />
+
+  
+  <circle cx="205" cy="100" r="80" fill="none" stroke="#FFFFFF" stroke-width="3" />
+</svg>
