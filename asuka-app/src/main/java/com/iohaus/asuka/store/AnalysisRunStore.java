@@ -1,0 +1,294 @@
+package com.iohaus.asuka.store;
+
+import ai.relatedb.Database;
+import com.iohaus.asuka.excavation.ConflictSet;
+import com.iohaus.asuka.excavation.ImpliedBound;
+import com.iohaus.asuka.excavation.InterpretationOutcome;
+import com.iohaus.asuka.excavation.InvestigationActionType;
+import com.iohaus.asuka.excavation.InvestigationCandidate;
+import com.iohaus.asuka.excavation.LifecycleStage;
+import com.iohaus.asuka.excavation.ProvenanceRef;
+import com.iohaus.asuka.excavation.SourceKind;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import tools.jackson.databind.json.JsonMapper;
+
+public final class AnalysisRunStore {
+
+    private final RelateStore relateStore;
+    private final JsonMapper jsonMapper;
+
+    public AnalysisRunStore(RelateStore relateStore, JsonMapper jsonMapper) {
+        this.relateStore = Objects.requireNonNull(relateStore, "relateStore must not be null");
+        this.jsonMapper = Objects.requireNonNull(jsonMapper, "jsonMapper must not be null");
+    }
+
+    public AnalysisRunResult persistRun(AnalysisRunResult result) {
+        Objects.requireNonNull(result, "result must not be null");
+        return relateStore.writeTransaction(conn -> {
+            AnalysisRunSummary run = result.run();
+            Optional<String> previousRunId = findLatestRunId(conn, run.excavationId());
+
+            conn.query(
+                    """
+                    MATCH (e:Excavation {id: $excId})
+                    CREATE (r:AnalysisRun {
+                        id: $id, createdAt: $createdAt, triggerDescription: $trigger,
+                        isFeasible: $isFeasible, algorithmVersion: $algoVersion
+                    })
+                    CREATE (e)-[:HAS_ANALYSIS_RUN]->(r)
+                    """,
+                    Map.of(
+                            "excId", run.excavationId(),
+                            "id", run.id(),
+                            "createdAt", run.createdAt(),
+                            "trigger", run.triggerDescription(),
+                            "isFeasible", run.isFeasible(),
+                            "algoVersion", run.algorithmVersion()));
+
+            if (previousRunId.isPresent()) {
+                conn.query(
+                        """
+                        MATCH (curr:AnalysisRun {id: $currId}), (prev:AnalysisRun {id: $prevId})
+                        CREATE (curr)-[:SUPERSEDES]->(prev)
+                        """,
+                        Map.of("currId", run.id(), "prevId", previousRunId.get()));
+            }
+
+            for (ImpliedBound bound : result.impliedBounds()) {
+                String boundId = run.id() + "::" + bound.contextId() + "::" + bound.stage().name();
+                conn.query(
+                        """
+                        MATCH (r:AnalysisRun {id: $runId}), (ev:LifecycleEvent {id: $eventId})
+                        CREATE (b:ImpliedBound {
+                            id: $boundId,
+                            earliestStart: $earliestStart,
+                            latestStart: $latestStart,
+                            earliestEnd: $earliestEnd,
+                            latestEnd: $latestEnd,
+                            widthYears: $widthYears
+                        })
+                        CREATE (r)-[:COMPUTED_BOUND]->(b)
+                        CREATE (b)-[:FOR_EVENT]->(ev)
+                        """,
+                        Map.of(
+                                "runId", run.id(),
+                                "eventId", ExcavationStore.eventId(bound.contextId(), bound.stage()),
+                                "boundId", boundId,
+                                "earliestStart", bound.earliestStart(),
+                                "latestStart", bound.latestStart(),
+                                "earliestEnd", bound.earliestEnd(),
+                                "latestEnd", bound.latestEnd(),
+                                "widthYears", bound.widthYears()));
+            }
+
+            Optional<ConflictSet> persistedBaseConflict = result.conflictSet()
+                    .map(cs -> persistConflictSet(conn, run.id(), cs, true));
+
+            List<InterpretationOutcome> persistedOutcomes = new ArrayList<>(result.interpretationOutcomes().size());
+            for (InterpretationOutcome outcome : result.interpretationOutcomes()) {
+                Optional<ConflictSet> persistedInterpConflict = outcome.conflictSet()
+                        .map(cs -> persistConflictSet(conn, run.id() + "::" + outcome.interpretationId(), cs, false));
+                String conflictId = persistedInterpConflict.map(ConflictSet::id).orElse("");
+                conn.query(
+                        """
+                        MATCH (r:AnalysisRun {id: $runId}), (i:Interpretation {id: $interpId})
+                        CREATE (r)-[:EVALUATED {status: $status, conflictSetId: $conflictSetId}]->(i)
+                        """,
+                        Map.of(
+                                "runId", run.id(),
+                                "interpId", outcome.interpretationId(),
+                                "status", outcome.status().name(),
+                                "conflictSetId", conflictId));
+                persistedOutcomes.add(new InterpretationOutcome(
+                        outcome.interpretationId(),
+                        outcome.status(),
+                        persistedInterpConflict,
+                        outcome.impliedBounds()));
+            }
+
+            for (InvestigationCandidate candidate : result.rankedInvestigations()) {
+                String candId = run.id() + "::cand::" + candidate.targetId();
+                String decisionTreeJson = jsonMapper.writeValueAsString(candidate.decisionTree());
+                String targetMatch = candidate.actionType() == InvestigationActionType.DATE_UNDATED_FIND
+                        ? "MATCH (r:AnalysisRun {id: $runId}), (t:Find {id: $targetId})"
+                        : "MATCH (r:AnalysisRun {id: $runId}), (t:RelationClaim {id: $targetId})";
+                conn.query(
+                        targetMatch + """
+                                CREATE (c:InvestigationCandidate {
+                                    id: $candId,
+                                    actionType: $actionType,
+                                    minEliminated: $minEliminated,
+                                    avgEliminated: $avgEliminated,
+                                    decisionTreeJson: $decisionTreeJson
+                                })
+                                CREATE (r)-[:RANKED_NEXT]->(c)
+                                CREATE (c)-[:TARGETS]->(t)
+                                """,
+                        Map.of(
+                                "runId", run.id(),
+                                "targetId", candidate.targetId(),
+                                "candId", candId,
+                                "actionType", candidate.actionType().name(),
+                                "minEliminated", candidate.minEliminated(),
+                                "avgEliminated", candidate.avgEliminated(),
+                                "decisionTreeJson", decisionTreeJson));
+            }
+
+            AnalysisRunSummary savedSummary = new AnalysisRunSummary(
+                    run.id(),
+                    run.excavationId(),
+                    run.createdAt(),
+                    run.triggerDescription(),
+                    run.isFeasible(),
+                    run.algorithmVersion(),
+                    previousRunId);
+            return new AnalysisRunResult(
+                    savedSummary,
+                    result.impliedBounds(),
+                    persistedBaseConflict,
+                    persistedOutcomes,
+                    result.rankedInvestigations());
+        });
+    }
+
+    public List<AnalysisRunSummary> listRuns(String excavationId) {
+        if (excavationId == null || excavationId.isBlank()) {
+            throw new IllegalArgumentException("excavationId must not be blank");
+        }
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (e:Excavation {id: $excId})-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun)
+                    OPTIONAL MATCH (r)-[:SUPERSEDES]->(prev:AnalysisRun)
+                    RETURN r.id, r.createdAt, r.triggerDescription, r.isFeasible, r.algorithmVersion, prev.id
+                    ORDER BY r.createdAt DESC, r.id DESC
+                    """,
+                    Map.of("excId", excavationId));
+            List<AnalysisRunSummary> runs = new ArrayList<>(res.rows().size());
+            for (List<Object> row : res.rows()) {
+                runs.add(new AnalysisRunSummary(
+                        ExcavationStore.asString(row.get(0)),
+                        excavationId,
+                        ExcavationStore.asString(row.get(1)),
+                        ExcavationStore.asString(row.get(2)),
+                        ExcavationStore.asBoolean(row.get(3)),
+                        ExcavationStore.asString(row.get(4)),
+                        ExcavationStore.optionalNonBlank(row.get(5))));
+            }
+            return List.copyOf(runs);
+        });
+    }
+
+    public List<BoundDiffRow> diffBoundsAgainstPrevious(String runId) {
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("runId must not be blank");
+        }
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (curr:AnalysisRun {id: $runId})-[:SUPERSEDES]->(prev:AnalysisRun)
+                    MATCH (curr)-[:COMPUTED_BOUND]->(cb:ImpliedBound)-[:FOR_EVENT]->(ev:LifecycleEvent)<-[:HAS_EVENT]-(c:Context)
+                    MATCH (prev)-[:COMPUTED_BOUND]->(pb:ImpliedBound)-[:FOR_EVENT]->(ev)
+                    WHERE cb.earliestStart <> pb.earliestStart OR cb.latestEnd <> pb.latestEnd
+                    RETURN c.code, c.trench, ev.stage,
+                           pb.earliestStart, pb.latestEnd,
+                           cb.earliestStart, cb.latestEnd,
+                           pb.widthYears, cb.widthYears
+                    ORDER BY c.code, ev.stage
+                    """,
+                    Map.of("runId", runId));
+            List<BoundDiffRow> diffs = new ArrayList<>(res.rows().size());
+            for (List<Object> row : res.rows()) {
+                long beforeWidth = ExcavationStore.asLong(row.get(7));
+                long afterWidth = ExcavationStore.asLong(row.get(8));
+                long yearsTightened = (beforeWidth == Long.MAX_VALUE || afterWidth == Long.MAX_VALUE)
+                        ? 0L
+                        : beforeWidth - afterWidth;
+                diffs.add(new BoundDiffRow(
+                        ExcavationStore.asString(row.get(0)),
+                        ExcavationStore.asString(row.get(1)),
+                        LifecycleStage.valueOf(ExcavationStore.asString(row.get(2))),
+                        ExcavationStore.asLong(row.get(3)),
+                        ExcavationStore.asLong(row.get(4)),
+                        ExcavationStore.asLong(row.get(5)),
+                        ExcavationStore.asLong(row.get(6)),
+                        yearsTightened));
+            }
+            diffs.sort((a, b) -> Long.compare(Math.abs(b.yearsTightened()), Math.abs(a.yearsTightened())));
+            return List.copyOf(diffs);
+        });
+    }
+
+    private Optional<String> findLatestRunId(Database.Connection conn, String excavationId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun)
+                WHERE NOT (:AnalysisRun)-[:SUPERSEDES]->(r)
+                RETURN r.id
+                ORDER BY r.createdAt DESC, r.id DESC
+                LIMIT 1
+                """,
+                Map.of("excId", excavationId));
+        if (res.rows().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(ExcavationStore.asString(res.rows().getFirst().getFirst()));
+    }
+
+    private ConflictSet persistConflictSet(
+            Database.Connection conn,
+            String runPrefix,
+            ConflictSet conflictSet,
+            boolean linkToRun) {
+        String persistedId = runPrefix + "::" + conflictSet.id();
+        conn.query(
+                """
+                CREATE (:ConflictSet {
+                    id: $id, minimality: $minimality, kind: $kind, summary: $summary
+                })
+                """,
+                Map.of(
+                        "id", persistedId,
+                        "minimality", conflictSet.minimality().name(),
+                        "kind", conflictSet.kind().name(),
+                        "summary", conflictSet.summary()));
+
+        if (linkToRun) {
+            conn.query(
+                    """
+                    MATCH (r:AnalysisRun {id: $runId}), (cs:ConflictSet {id: $csId})
+                    CREATE (r)-[:FOUND_CONFLICT]->(cs)
+                    """,
+                    Map.of("runId", runPrefix, "csId", persistedId));
+        }
+
+        for (ProvenanceRef ref : conflictSet.involvedClaims()) {
+            if (ref.sourceKind() == SourceKind.RELATION_CLAIM) {
+                conn.query(
+                        """
+                        MATCH (cs:ConflictSet {id: $csId}), (r:RelationClaim {id: $claimId})
+                        CREATE (cs)-[:INVOLVES_RELATION]->(r)
+                        """,
+                        Map.of("csId", persistedId, "claimId", ref.sourceNodeId()));
+            } else if (ref.sourceKind() == SourceKind.ASSOCIATION_CLAIM) {
+                conn.query(
+                        """
+                        MATCH (cs:ConflictSet {id: $csId}), (a:AssociationClaim {id: $claimId})
+                        CREATE (cs)-[:INVOLVES_ASSOCIATION]->(a)
+                        """,
+                        Map.of("csId", persistedId, "claimId", ref.sourceNodeId()));
+            }
+        }
+
+        return new ConflictSet(
+                persistedId,
+                conflictSet.minimality(),
+                conflictSet.kind(),
+                conflictSet.involvedClaims(),
+                conflictSet.summary());
+    }
+}

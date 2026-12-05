@@ -1,8 +1,96 @@
 package com.iohaus.asuka;
 
+import com.iohaus.asuka.engine.BellmanFordSolver;
+import com.iohaus.asuka.engine.BoundsComputer;
+import com.iohaus.asuka.engine.InterpretationEvaluator;
+import com.iohaus.asuka.engine.NextInvestigationRanker;
+import com.iohaus.asuka.engine.QuickXplainConflictFinder;
+import com.iohaus.asuka.engine.StnGraphBuilder;
+import com.iohaus.asuka.engine.TransitiveReducer;
+import com.iohaus.asuka.store.AnalysisRunStore;
+import com.iohaus.asuka.store.ExcavationStore;
+import com.iohaus.asuka.store.RelateStore;
+import java.nio.file.Path;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 class AsukaConfiguration {
 
+    @Bean
+    RelateStore relateStore(@Value("${asuka.store.path:./data/excavation-store}") String storePath) {
+        return RelateStore.open(Path.of(storePath));
+    }
+
+    @Bean
+    ExcavationStore excavationStore(RelateStore relateStore, JsonMapper jsonMapper) {
+        return new ExcavationStore(relateStore, jsonMapper);
+    }
+
+    @Bean
+    AnalysisRunStore analysisRunStore(RelateStore relateStore, JsonMapper jsonMapper) {
+        return new AnalysisRunStore(relateStore, jsonMapper);
+    }
+
+    @Bean
+    StnGraphBuilder stnGraphBuilder() {
+        return new StnGraphBuilder();
+    }
+
+    @Bean
+    BellmanFordSolver bellmanFordSolver() {
+        return new BellmanFordSolver();
+    }
+
+    @Bean
+    BoundsComputer boundsComputer() {
+        return new BoundsComputer();
+    }
+
+    @Bean
+    TransitiveReducer transitiveReducer() {
+        return new TransitiveReducer();
+    }
+
+    @Bean
+    QuickXplainConflictFinder quickXplainConflictFinder(BellmanFordSolver solver) {
+        return new QuickXplainConflictFinder(solver);
+    }
+
+    @Bean
+    InterpretationEvaluator interpretationEvaluator(
+            StnGraphBuilder graphBuilder,
+            BellmanFordSolver solver,
+            BoundsComputer boundsComputer,
+            QuickXplainConflictFinder conflictFinder) {
+        return new InterpretationEvaluator(graphBuilder, solver, boundsComputer, conflictFinder);
+    }
+
+    @Bean
+    NextInvestigationRanker nextInvestigationRanker(InterpretationEvaluator evaluator) {
+        return new NextInvestigationRanker(evaluator);
+    }
+
+    @Bean
+    ExcavationAnalysis excavationAnalysis(
+            ExcavationStore excavationStore,
+            AnalysisRunStore analysisRunStore,
+            StnGraphBuilder graphBuilder,
+            BellmanFordSolver solver,
+            BoundsComputer boundsComputer,
+            QuickXplainConflictFinder conflictFinder,
+            InterpretationEvaluator interpretationEvaluator,
+            NextInvestigationRanker investigationRanker) {
+        return new ExcavationAnalysis(
+                excavationStore,
+                analysisRunStore,
+                graphBuilder,
+                solver,
+                boundsComputer,
+                conflictFinder,
+                interpretationEvaluator,
+                investigationRanker);
+    }
 }
