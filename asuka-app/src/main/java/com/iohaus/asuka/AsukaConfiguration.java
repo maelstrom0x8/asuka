@@ -1,5 +1,7 @@
 package com.iohaus.asuka;
 
+import com.iohaus.asuka.agent.AgentTools;
+import com.iohaus.asuka.agent.InvestigativeAgent;
 import com.iohaus.asuka.engine.BellmanFordSolver;
 import com.iohaus.asuka.engine.BoundsComputer;
 import com.iohaus.asuka.engine.InterpretationEvaluator;
@@ -14,6 +16,10 @@ import com.iohaus.asuka.store.AnalysisRunStore;
 import com.iohaus.asuka.store.ExcavationStore;
 import com.iohaus.asuka.store.RelateStore;
 import java.nio.file.Path;
+import java.util.Optional;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -110,5 +116,23 @@ class AsukaConfiguration {
     @Bean
     OxCalCqlExporter oxCalCqlExporter(TransitiveReducer transitiveReducer) {
         return new OxCalCqlExporter(transitiveReducer);
+    }
+
+    @Bean
+    AgentTools agentTools(ExcavationStore excavationStore, ExcavationAnalysis excavationAnalysis) {
+        return new AgentTools(excavationStore, excavationAnalysis);
+    }
+
+    @Bean
+    InvestigativeAgent investigativeAgent(
+            ObjectProvider<ChatModel> chatModelProvider,
+            AgentTools agentTools,
+            ExcavationStore excavationStore,
+            ExcavationAnalysis excavationAnalysis) {
+        ChatModel model = chatModelProvider.getIfAvailable();
+        Optional<ChatClient> client = model == null
+                ? Optional.empty()
+                : Optional.of(ChatClient.builder(model).build());
+        return new InvestigativeAgent(client, agentTools, excavationStore, excavationAnalysis);
     }
 }

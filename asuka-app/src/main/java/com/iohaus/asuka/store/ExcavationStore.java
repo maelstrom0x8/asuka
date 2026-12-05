@@ -171,6 +171,83 @@ public final class ExcavationStore {
         });
     }
 
+    public List<ExcavationRecord> listExcavations() {
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (e:Excavation)
+                    RETURN e.id, e.name, e.siteCode, e.sourceFormat, e.license
+                    ORDER BY e.id
+                    """);
+            List<ExcavationRecord> list = new ArrayList<>(res.rows().size());
+            for (List<Object> row : res.rows()) {
+                list.add(new ExcavationRecord(
+                        asString(row.get(0)),
+                        asString(row.get(1)),
+                        asString(row.get(2)),
+                        asString(row.get(3)),
+                        asString(row.get(4))));
+            }
+            return List.copyOf(list);
+        });
+    }
+
+    public Optional<String> findExcavationIdByRelationClaim(String claimId) {
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)<-[:FROM_CONTEXT]-(r:RelationClaim {id: $id})
+                    RETURN e.id LIMIT 1
+                    """,
+                    Map.of("id", claimId));
+            return res.rows().isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+        });
+    }
+
+    public Optional<String> findExcavationIdByAssociationClaim(String claimId) {
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)-[:HAS_EVENT]->(:LifecycleEvent)<-[:CONSTRAINS_EVENT]-(a:AssociationClaim {id: $id})
+                    RETURN e.id LIMIT 1
+                    """,
+                    Map.of("id", claimId));
+            return res.rows().isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+        });
+    }
+
+    public Optional<String> findExcavationIdByFind(String findId) {
+        return relateStore.read(conn -> {
+            Database.Result res = conn.query(
+                    """
+                    MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $id})
+                    RETURN e.id LIMIT 1
+                    """,
+                    Map.of("id", findId));
+            return res.rows().isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+        });
+    }
+
+    public void createProposedRelationClaim(RelationClaim claim) {
+        Objects.requireNonNull(claim, "claim must not be null");
+        if (claim.status() != ClaimStatus.PROPOSED) {
+            throw new IllegalArgumentException("Proposed claim helper only accepts status = PROPOSED");
+        }
+        if (claim.noteId().isEmpty()) {
+            throw new IllegalArgumentException("Proposed claim must cite an existing FieldNote");
+        }
+        relateStore.writeTransaction(conn -> {
+            insertRelationClaim(conn, claim);
+            return null;
+        });
+    }
+
     public Optional<ExcavationSnapshot> loadExcavation(String excavationId) {
         if (excavationId == null || excavationId.isBlank()) {
             throw new IllegalArgumentException("excavationId must not be blank");

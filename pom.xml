@@ -26,6 +26,7 @@
         <project.build.outputTimestamp>2026-12-01T00:00:00Z</project.build.outputTimestamp>
 
         <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
 
         <clean-plugin.version>3.5.0</clean-plugin.version>
         <compiler-plugin.version>3.16.0</compiler-plugin.version>

@@ -4,6 +4,12 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  ai:
+    model:
+      chat: ${ASUKA_AI_PROVIDER:none}
+    openai:
+      api-key: ${OPENAI_API_KEY:disabled}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
 
 server:
   port: ${PORT:8080}
