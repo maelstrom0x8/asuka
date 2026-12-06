@@ -1,15 +1,15 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
   --font-sans: "Titillium Web", system-ui, -apple-system, sans-serif;
   --font-mono: "Iosevka", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  --palette-void: #040d1a;
   --palette-abyss: #081b33;
   --palette-navy: #0e2747;
+  --palette-navy-elevated: #133054;
   --palette-slate: #1c3a5e;
   --palette-paper: #f5f5f0;
-  --palette-paper-alt: #ecece6;
-  --palette-paper-rule: #d8d8ce;
   --palette-chartreuse: #ddf13e;
   --palette-meadow: #5bb561;
   --palette-cobalt: #1f5696;
@@ -17,17 +17,23 @@
   --palette-vermilion: #d94436;
   --palette-amber: #e89b3c;
 
-  --bg-app: var(--palette-paper);
-  --bg-surface: #ffffff;
-  --bg-surface-muted: var(--palette-paper-alt);
-  --bg-canvas: var(--palette-abyss);
-  --bg-canvas-elevated: var(--palette-navy);
-  --text-primary: var(--palette-abyss);
-  --text-secondary: #3b506b;
-  --text-on-canvas: #f5f5f0;
-  --text-on-canvas-muted: #9db2cc;
-  --border-subtle: var(--palette-paper-rule);
-  --border-canvas: var(--palette-slate);
+  --bg-app: var(--palette-void);
+  --bg-surface: var(--palette-abyss);
+  --bg-surface-elevated: var(--palette-navy);
+  --bg-surface-muted: var(--palette-navy-elevated);
+  --bg-canvas: var(--palette-void);
+  --bg-canvas-elevated: var(--palette-abyss);
+
+  --text-primary: var(--palette-paper);
+  --text-secondary: #a8bdd6;
+  --text-muted: #7690ad;
+  --text-on-signal: var(--palette-abyss);
+  --text-on-canvas: var(--palette-paper);
+  --text-on-canvas-muted: #8ea6c2;
+
+  --border-subtle: var(--palette-slate);
+  --border-strong: #2b4f7a;
+  --border-canvas: #173252;
 
   --accent-signal: var(--palette-chartreuse);
   --accent-brand: var(--palette-meadow);
@@ -36,22 +42,8 @@
   --status-consistent: var(--palette-meadow);
   --status-conflict: var(--palette-vermilion);
   --status-warning: var(--palette-amber);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-app: var(--palette-abyss);
-    --bg-surface: var(--palette-navy);
-    --bg-surface-muted: #133054;
-    --bg-canvas: #051223;
-    --bg-canvas-elevated: var(--palette-abyss);
-    --text-primary: #f5f5f0;
-    --text-secondary: #a8bdd6;
-    --text-on-canvas: #f5f5f0;
-    --text-on-canvas-muted: #8ea6c2;
-    --border-subtle: var(--palette-slate);
-    --border-canvas: #173252;
-  }
+  --glow-signal: 0 0 22px rgba(221, 241, 62, 0.34);
 }
 
 *,
@@ -67,7 +59,22 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  font-weight: 400;
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+strong,
+b,
+th,
+button,
+input,
+textarea,
+select {
+  font-weight: 400;
 }
 
 code,
