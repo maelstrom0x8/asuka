@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
-import ParticleMorphExhibit from './three/ParticleMorphExhibit';
-import OrganicShaderExhibit from './three/OrganicShaderExhibit';
-import ScrollTeardownExhibit from './three/ScrollTeardownExhibit';
-import CameraFlythroughExhibit from './three/CameraFlythroughExhibit';
-import InteractiveFieldExhibit from './three/InteractiveFieldExhibit';
-import GlassDepthBlurExhibit from './three/GlassDepthBlurExhibit';
+import ParticleMorphExhibit from '../three/ParticleMorphExhibit';
+import OrganicShaderExhibit from '../three/OrganicShaderExhibit';
+import ScrollTeardownExhibit from '../three/ScrollTeardownExhibit';
+import CameraFlythroughExhibit from '../three/CameraFlythroughExhibit';
+import InteractiveFieldExhibit from '../three/InteractiveFieldExhibit';
+import GlassDepthBlurExhibit from '../three/GlassDepthBlurExhibit';
+import { BRAND_TEARDOWN_CHAPTERS } from './brandFixtures';
 import './DesignExploration.css';
 import './MotionExploration.css';
 import './ThreeExploration.css';
@@ -58,7 +59,7 @@ export default function ThreeExploration() {
             <h2 className="dx-section-title">03 · Scroll-Driven Stratigraphic Teardown</h2>
             <span className="dx-section-index">Sticky 3D Viewport · Scroll-Synced Exploded Layers · Manual Scrub</span>
           </div>
-          <ScrollTeardownExhibit />
+          <ScrollTeardownExhibit chapters={BRAND_TEARDOWN_CHAPTERS} />
         </section>
 
         <section className="dx-section">

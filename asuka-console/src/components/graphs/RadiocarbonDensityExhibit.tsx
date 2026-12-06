@@ -1,43 +1,13 @@
 import { useMemo, useState } from 'react';
 import { scaleLinear } from 'd3-scale';
 
-interface SampleCurve {
+export interface SampleCurve {
   id: string;
   label: string;
   color: string;
   hull: [number, number];
   peaks: readonly { center: number; sigma: number; weight: number }[];
 }
-
-const SAMPLES: readonly SampleCurve[] = [
-  {
-    id: 'oxa-41201',
-    label: 'OxA-41201 · C-101 Hearth (945 +/- 22 BP)',
-    color: '#1f5696',
-    hull: [1030, 1155],
-    peaks: [
-      { center: 1062, sigma: 18, weight: 0.55 },
-      { center: 1122, sigma: 16, weight: 0.72 },
-    ],
-  },
-  {
-    id: 'smp-09',
-    label: 'Sample S-09 · C-202 Ditch Fill (Bimodal AMS)',
-    color: '#5bb561',
-    hull: [1080, 1140],
-    peaks: [
-      { center: 1098, sigma: 11, weight: 0.85 },
-      { center: 1126, sigma: 10, weight: 0.62 },
-    ],
-  },
-  {
-    id: 'oxa-41205',
-    label: 'OxA-41205 · C-104 Destruction Seal (860 +/- 20 BP)',
-    color: '#ddf13e',
-    hull: [1155, 1225],
-    peaks: [{ center: 1192, sigma: 18, weight: 0.92 }],
-  },
-];
 
 function densityAt(sample: SampleCurve, year: number): number {
   let sum = 0;
@@ -48,10 +18,18 @@ function densityAt(sample: SampleCurve, year: number): number {
   return sum;
 }
 
-export default function RadiocarbonDensityExhibit() {
+export default function RadiocarbonDensityExhibit({
+  samples,
+  domain = [1000, 1270],
+  criticalZone,
+}: {
+  samples: readonly SampleCurve[];
+  domain?: [number, number];
+  criticalZone?: [number, number];
+}) {
   const [activeSampleId, setActiveSampleId] = useState<string>('ALL');
-  const [showCriticalZone, setShowCriticalZone] = useState<boolean>(true);
-  const [hoverYear, setHoverYear] = useState<number | null>(1120);
+  const [showCriticalZone, setShowCriticalZone] = useState<boolean>(Boolean(criticalZone));
+  const [hoverYear, setHoverYear] = useState<number | null>(Math.round((domain[0] + domain[1]) / 2));
 
   const width = 820;
   const height = 270;
@@ -60,20 +38,22 @@ export default function RadiocarbonDensityExhibit() {
   const padT = 26;
   const padB = 40;
 
-  const xScale = useMemo(() => scaleLinear().domain([1000, 1270]).range([padL, width - padR]), []);
+  const xScale = useMemo(() => scaleLinear().domain(domain).range([padL, width - padR]), [domain]);
   const yScale = useMemo(() => scaleLinear().domain([0, 1.1]).range([height - padB, padT]), []);
 
   const bins = useMemo(() => {
     const out: number[] = [];
-    for (let y = 1005; y <= 1265; y += 5) {
+    for (let y = domain[0] + 5; y <= domain[1] - 5; y += 5) {
       out.push(y);
     }
     return out;
-  }, []);
+  }, [domain]);
+
+  const ticks = useMemo(() => xScale.ticks(6), [xScale]);
 
   const visibleSamples = useMemo(
-    () => (activeSampleId === 'ALL' ? SAMPLES : SAMPLES.filter((s) => s.id === activeSampleId)),
-    [activeSampleId],
+    () => (activeSampleId === 'ALL' ? samples : samples.filter((s) => s.id === activeSampleId)),
+    [samples, activeSampleId],
   );
 
   return (
@@ -87,7 +67,7 @@ export default function RadiocarbonDensityExhibit() {
           >
             All Samples
           </button>
-          {SAMPLES.map((s) => (
+          {samples.map((s) => (
             <button
               key={s.id}
               type="button"
@@ -98,13 +78,15 @@ export default function RadiocarbonDensityExhibit() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className={showCriticalZone ? 'dx-btn dx-pill-conflict' : 'dx-btn dx-btn-canvas'}
-          onClick={() => setShowCriticalZone((v) => !v)}
-        >
-          {showCriticalZone ? 'Critical Breakpoint Zone: ON' : 'Critical Breakpoint Zone: OFF'}
-        </button>
+        {criticalZone && (
+          <button
+            type="button"
+            className={showCriticalZone ? 'dx-btn dx-pill-conflict' : 'dx-btn dx-btn-canvas'}
+            onClick={() => setShowCriticalZone((v) => !v)}
+          >
+            {showCriticalZone ? 'Critical Breakpoint Zone: ON' : 'Critical Breakpoint Zone: OFF'}
+          </button>
+        )}
       </div>
 
       <div className="gx-density-wrap">
@@ -115,32 +97,32 @@ export default function RadiocarbonDensityExhibit() {
             const rect = e.currentTarget.getBoundingClientRect();
             const px = ((e.clientX - rect.left) / rect.width) * width;
             const year = Math.round(xScale.invert(px));
-            if (year >= 1000 && year <= 1270) {
+            if (year >= domain[0] && year <= domain[1]) {
               setHoverYear(year);
             }
           }}
           role="img"
           aria-label="Calibrated Radiocarbon Probability Distributions"
         >
-          {showCriticalZone && (
+          {showCriticalZone && criticalZone && (
             <g>
               <rect
-                x={xScale(1155)}
+                x={xScale(criticalZone[0])}
                 y={padT}
-                width={xScale(1225) - xScale(1155)}
+                width={xScale(criticalZone[1]) - xScale(criticalZone[0])}
                 height={height - padT - padB}
                 fill="#d94436"
                 fillOpacity={0.14}
               />
-              <line x1={xScale(1155)} y1={padT} x2={xScale(1155)} y2={height - padB} stroke="#d94436" strokeDasharray="3 3" />
-              <line x1={xScale(1225)} y1={padT} x2={xScale(1225)} y2={height - padB} stroke="#d94436" strokeDasharray="3 3" />
-              <text x={xScale(1190)} y={padT + 12} textAnchor="middle" fill="#e89b3c" fontFamily="Iosevka, monospace" fontSize="9.5">
-                OVERLAP [1155, 1225]
+              <line x1={xScale(criticalZone[0])} y1={padT} x2={xScale(criticalZone[0])} y2={height - padB} stroke="#d94436" strokeDasharray="3 3" />
+              <line x1={xScale(criticalZone[1])} y1={padT} x2={xScale(criticalZone[1])} y2={height - padB} stroke="#d94436" strokeDasharray="3 3" />
+              <text x={xScale((criticalZone[0] + criticalZone[1]) / 2)} y={padT + 12} textAnchor="middle" fill="#e89b3c" fontFamily="Iosevka, monospace" fontSize="9.5">
+                OVERLAP [{criticalZone[0]}, {criticalZone[1]}]
               </text>
             </g>
           )}
 
-          {[1000, 1050, 1100, 1150, 1200, 1250].map((tick) => (
+          {ticks.map((tick) => (
             <g key={tick}>
               <line x1={xScale(tick)} y1={padT} x2={xScale(tick)} y2={height - padB} stroke="#1c3a5e" strokeWidth="1" strokeDasharray="2 4" />
               <text x={xScale(tick)} y={height - 16} textAnchor="middle" fill="#8ea6c2" fontFamily="Iosevka, monospace" fontSize="10">

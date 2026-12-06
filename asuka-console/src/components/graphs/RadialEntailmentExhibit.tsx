@@ -1,35 +1,29 @@
 import { useState } from 'react';
 
-const RING_CONTEXTS = ['C-101', 'C-102', 'C-103', 'C-104', 'C-105', 'C-201', 'C-202', 'C-203'] as const;
+export type EntailmentPair = readonly [string, string];
 
-const ENTAILED_PAIRS: readonly [string, string][] = [
-  ['C-101', 'C-102'],
-  ['C-101', 'C-103'],
-  ['C-101', 'C-104'],
-  ['C-101', 'C-105'],
-  ['C-102', 'C-103'],
-  ['C-102', 'C-104'],
-  ['C-102', 'C-105'],
-  ['C-103', 'C-104'],
-  ['C-103', 'C-105'],
-  ['C-104', 'C-105'],
-  ['C-201', 'C-202'],
-  ['C-201', 'C-203'],
-  ['C-202', 'C-203'],
-  ['C-202', 'C-104'],
-  ['C-201', 'C-104'],
-];
+export default function RadialEntailmentExhibit({
+  contexts,
+  pairs,
+  initialFocused,
+}: {
+  contexts: readonly string[];
+  pairs: readonly EntailmentPair[];
+  initialFocused?: string;
+}) {
+  const [focused, setFocused] = useState<string>(initialFocused ?? contexts[0] ?? '');
 
-export default function RadialEntailmentExhibit() {
-  const [focused, setFocused] = useState<string>('C-104');
+  if (contexts.length === 0) {
+    return null;
+  }
 
   const cx = 210;
   const cy = 190;
   const radius = 135;
 
   const coords = new Map<string, { x: number; y: number; lx: number; ly: number }>();
-  RING_CONTEXTS.forEach((code, idx) => {
-    const angle = (idx / RING_CONTEXTS.length) * Math.PI * 2 - Math.PI / 2;
+  contexts.forEach((code, idx) => {
+    const angle = (idx / contexts.length) * Math.PI * 2 - Math.PI / 2;
     coords.set(code, {
       x: cx + Math.cos(angle) * radius,
       y: cy + Math.sin(angle) * radius,
@@ -38,8 +32,8 @@ export default function RadialEntailmentExhibit() {
     });
   });
 
-  const earlierCount = ENTAILED_PAIRS.filter(([, later]) => later === focused).length;
-  const laterCount = ENTAILED_PAIRS.filter(([earlier]) => earlier === focused).length;
+  const earlierCount = pairs.filter(([, later]) => later === focused).length;
+  const laterCount = pairs.filter(([earlier]) => earlier === focused).length;
 
   return (
     <div className="gx-card gx-card-dark">
@@ -57,7 +51,7 @@ export default function RadialEntailmentExhibit() {
           <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#1c3a5e" strokeWidth="1" strokeDasharray="3 4" />
           <circle cx={cx} cy={cy} r={radius * 0.62} fill="none" stroke="#0e2747" strokeWidth="1" />
 
-          {ENTAILED_PAIRS.map(([earlier, later]) => {
+          {pairs.map(([earlier, later]) => {
             const p1 = coords.get(earlier);
             const p2 = coords.get(later);
             if (!p1 || !p2) return null;
@@ -75,11 +69,11 @@ export default function RadialEntailmentExhibit() {
             );
           })}
 
-          {RING_CONTEXTS.map((code) => {
+          {contexts.map((code) => {
             const pt = coords.get(code)!;
             const isFocus = code === focused;
-            const isEarlier = ENTAILED_PAIRS.some(([e, l]) => e === code && l === focused);
-            const isLater = ENTAILED_PAIRS.some(([e, l]) => e === focused && l === code);
+            const isEarlier = pairs.some(([e, l]) => e === code && l === focused);
+            const isLater = pairs.some(([e, l]) => e === focused && l === code);
             const fill = isFocus ? '#ddf13e' : isEarlier ? '#1f5696' : isLater ? '#5bb561' : '#0e2747';
             return (
               <g
@@ -113,7 +107,7 @@ export default function RadialEntailmentExhibit() {
           <div className="gx-legend-stack">
             <span><i className="gx-dot" style={{ background: '#1f5696' }} /> Strictly Earlier than {focused} ({earlierCount})</span>
             <span><i className="gx-dot" style={{ background: '#5bb561' }} /> Strictly Later than {focused} ({laterCount})</span>
-            <span><i className="gx-dot" style={{ background: '#2a4c73' }} /> Unresolved Ordering ({RING_CONTEXTS.length - 1 - earlierCount - laterCount})</span>
+            <span><i className="gx-dot" style={{ background: '#2a4c73' }} /> Unresolved Ordering ({Math.max(0, contexts.length - 1 - earlierCount - laterCount)})</span>
           </div>
         </div>
       </div>

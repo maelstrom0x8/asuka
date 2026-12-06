@@ -1,66 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-type NodeGroup = 'EVIDENCE' | 'CLAIM' | 'INTERPRETIVE';
+export type NodeGroup = 'EVIDENCE' | 'CLAIM' | 'INTERPRETIVE';
 
-interface RelateNode {
+export interface RelateNodeInput {
   id: string;
   label: string;
   type: string;
   group: NodeGroup;
+}
+
+interface RelateNode extends RelateNodeInput {
   x: number;
   y: number;
   vx: number;
   vy: number;
 }
 
-interface RelateEdge {
+export interface RelateEdge {
   source: string;
   target: string;
   rel: string;
 }
-
-const INITIAL_NODES: readonly Omit<RelateNode, 'x' | 'y' | 'vx' | 'vy'>[] = [
-  { id: 'exc', label: 'Alder Ridge', type: 'Excavation', group: 'EVIDENCE' },
-  { id: 'c103', label: 'C-103', type: 'Context', group: 'EVIDENCE' },
-  { id: 'c104', label: 'C-104', type: 'Context', group: 'EVIDENCE' },
-  { id: 'c202', label: 'C-202', type: 'Context', group: 'EVIDENCE' },
-  { id: 'note02', label: 'note-02 (Bioturb.)', type: 'FieldNote', group: 'EVIDENCE' },
-  { id: 'note03', label: 'note-03 (Seal)', type: 'FieldNote', group: 'EVIDENCE' },
-  { id: 'find04', label: 'F-04 Coin', type: 'Find', group: 'EVIDENCE' },
-  { id: 'find09', label: 'S-09 Grain', type: 'Find', group: 'EVIDENCE' },
-  { id: 'smp04', label: 'smp-04 TPQ', type: 'DatedSample', group: 'EVIDENCE' },
-  { id: 'smp05', label: 'OxA-41205', type: 'DatedSample', group: 'EVIDENCE' },
-  { id: 'rel03', label: 'rel-03 SEALS', type: 'RelationClaim', group: 'CLAIM' },
-  { id: 'assoc04', label: 'assoc-04 TPQ', type: 'AssociationClaim', group: 'CLAIM' },
-  { id: 'assoc05', label: 'assoc-05 SEAL', type: 'AssociationClaim', group: 'CLAIM' },
-  { id: 'cs1', label: 'ConflictSet #1', type: 'ConflictSet', group: 'INTERPRETIVE' },
-  { id: 'run2', label: 'RUN-02', type: 'AnalysisRun', group: 'INTERPRETIVE' },
-  { id: 'theoryA', label: 'Theory A', type: 'Interpretation', group: 'INTERPRETIVE' },
-  { id: 'theoryB', label: 'Theory B', type: 'Interpretation', group: 'INTERPRETIVE' },
-];
-
-const GRAPH_EDGES: readonly RelateEdge[] = [
-  { source: 'exc', target: 'c103', rel: 'HAS_CONTEXT' },
-  { source: 'exc', target: 'c104', rel: 'HAS_CONTEXT' },
-  { source: 'exc', target: 'c202', rel: 'HAS_CONTEXT' },
-  { source: 'c103', target: 'note02', rel: 'HAS_NOTE' },
-  { source: 'c104', target: 'note03', rel: 'HAS_NOTE' },
-  { source: 'c103', target: 'find04', rel: 'CONTAINS_FIND' },
-  { source: 'c202', target: 'find09', rel: 'CONTAINS_FIND' },
-  { source: 'find04', target: 'smp04', rel: 'HAS_SAMPLE' },
-  { source: 'smp04', target: 'assoc04', rel: 'HAS_ASSOCIATION' },
-  { source: 'assoc04', target: 'c103', rel: 'CONSTRAINS' },
-  { source: 'smp05', target: 'assoc05', rel: 'HAS_ASSOCIATION' },
-  { source: 'assoc05', target: 'c104', rel: 'CONSTRAINS' },
-  { source: 'rel03', target: 'c104', rel: 'FROM_CONTEXT' },
-  { source: 'rel03', target: 'c103', rel: 'TO_CONTEXT' },
-  { source: 'cs1', target: 'rel03', rel: 'INVOLVES' },
-  { source: 'cs1', target: 'assoc04', rel: 'INVOLVES' },
-  { source: 'cs1', target: 'assoc05', rel: 'INVOLVES' },
-  { source: 'run2', target: 'cs1', rel: 'FOUND_CONFLICT' },
-  { source: 'run2', target: 'theoryA', rel: 'EVALUATED' },
-  { source: 'run2', target: 'theoryB', rel: 'EVALUATED' },
-];
 
 const GROUP_COLOR: Record<NodeGroup, string> = {
   EVIDENCE: '#1f5696',
@@ -86,13 +46,21 @@ function computeHopDistances(rootId: string, edges: readonly RelateEdge[]): Map<
   return dist;
 }
 
-export default function ForceRelateGraphExhibit() {
+export default function ForceRelateGraphExhibit({
+  nodes: initialNodes,
+  edges,
+  initialSelectedId,
+}: {
+  nodes: readonly RelateNodeInput[];
+  edges: readonly RelateEdge[];
+  initialSelectedId?: string;
+}) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [selectedId, setSelectedId] = useState<string>('cs1');
+  const [selectedId, setSelectedId] = useState<string>(initialSelectedId ?? initialNodes[0]?.id ?? '');
   const [filter, setFilter] = useState<'ALL' | NodeGroup>('ALL');
   const [nodes, setNodes] = useState<RelateNode[]>(() =>
-    INITIAL_NODES.map((n, i) => {
-      const angle = (i / INITIAL_NODES.length) * Math.PI * 2;
+    initialNodes.map((n, i) => {
+      const angle = (i / Math.max(1, initialNodes.length)) * Math.PI * 2;
       return {
         ...n,
         x: 420 + Math.cos(angle) * 165,
@@ -134,7 +102,7 @@ export default function ForceRelateGraphExhibit() {
         }
       }
 
-      for (const e of GRAPH_EDGES) {
+      for (const e of edges) {
         const a = byId.get(e.source);
         const b = byId.get(e.target);
         if (!a || !b) continue;
@@ -171,9 +139,9 @@ export default function ForceRelateGraphExhibit() {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [edges]);
 
-  const hops = useMemo(() => computeHopDistances(selectedId, GRAPH_EDGES), [selectedId]);
+  const hops = useMemo(() => computeHopDistances(selectedId, edges), [selectedId, edges]);
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -221,7 +189,7 @@ export default function ForceRelateGraphExhibit() {
           role="img"
           aria-label="Interactive Force-Directed Relate Graph"
         >
-          {GRAPH_EDGES.map((edge, idx) => {
+          {edges.map((edge, idx) => {
             const a = nodeMap.get(edge.source);
             const b = nodeMap.get(edge.target);
             if (!a || !b) return null;

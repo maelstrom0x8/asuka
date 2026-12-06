@@ -4,17 +4,17 @@ import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type ZoomBehavior } from 'd3-zoom';
 import { AlertTriangle, GitBranch, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 
-interface MatrixNodeData {
+export interface MatrixNodeData {
   id: string;
   code: string;
-  trench: 'T1' | 'T2';
+  trench: string;
   label: string;
   windowText: string;
   hull: boolean;
   conflict: boolean;
 }
 
-interface MatrixEdgeData {
+export interface MatrixEdgeData {
   id: string;
   from: string;
   to: string;
@@ -35,30 +35,6 @@ interface PositionedEdge extends MatrixEdgeData {
   midX: number;
   midY: number;
 }
-
-const NODES: readonly MatrixNodeData[] = [
-  { id: 'ctx-105', code: 'C-105', trench: 'T1', label: 'Levelling rubble', windowText: '[1155, +inf]', hull: false, conflict: false },
-  { id: 'ctx-104', code: 'C-104', trench: 'T1', label: 'Destruction charcoal', windowText: '[1155, 1225]', hull: true, conflict: true },
-  { id: 'ctx-103', code: 'C-103', trench: 'T1', label: 'Occupation floor · F-04', windowText: '[1030, 1225]', hull: false, conflict: true },
-  { id: 'ctx-102', code: 'C-102', trench: 'T1', label: 'Foundation wall', windowText: '[1030, 1225]', hull: false, conflict: false },
-  { id: 'ctx-101', code: 'C-101', trench: 'T1', label: 'Basal hearth clay', windowText: '[1030, 1155]', hull: true, conflict: false },
-  { id: 'ctx-203', code: 'C-203', trench: 'T2', label: 'Cobbled yard seal', windowText: '[1080, +inf]', hull: false, conflict: false },
-  { id: 'ctx-202', code: 'C-202', trench: 'T2', label: 'Primary fill · S-09', windowText: '[1080, 1140]', hull: true, conflict: false },
-  { id: 'ctx-201', code: 'C-201', trench: 'T2', label: 'Boundary ditch cut', windowText: '[-inf, 1140]', hull: false, conflict: false },
-];
-
-const EDGES: readonly MatrixEdgeData[] = [
-  { id: 'e1', from: 'ctx-105', to: 'ctx-104', label: 'ABOVE', transitive: false, conflict: false },
-  { id: 'e2', from: 'ctx-104', to: 'ctx-103', label: 'SEALS', transitive: false, conflict: true },
-  { id: 'e3', from: 'ctx-103', to: 'ctx-102', label: 'ABOVE', transitive: false, conflict: false },
-  { id: 'e4', from: 'ctx-102', to: 'ctx-101', label: 'ABOVE', transitive: false, conflict: false },
-  { id: 'e5', from: 'ctx-203', to: 'ctx-202', label: 'SEALS', transitive: false, conflict: false },
-  { id: 'e6', from: 'ctx-202', to: 'ctx-201', label: 'FILLS', transitive: false, conflict: false },
-  { id: 'e7', from: 'ctx-104', to: 'ctx-202', label: 'THEORY A', transitive: false, conflict: false },
-  { id: 'e8', from: 'ctx-105', to: 'ctx-103', label: 'TRANSITIVE', transitive: true, conflict: false },
-  { id: 'e9', from: 'ctx-104', to: 'ctx-101', label: 'TRANSITIVE', transitive: true, conflict: false },
-  { id: 'e10', from: 'ctx-203', to: 'ctx-201', label: 'TRANSITIVE', transitive: true, conflict: false },
-];
 
 const NODE_W = 184;
 const NODE_H = 54;
@@ -92,14 +68,22 @@ function collectCone(startId: string, edges: readonly MatrixEdgeData[], directio
   return visited;
 }
 
-export default function ElkHarrisMatrixExhibit() {
+export default function ElkHarrisMatrixExhibit({
+  nodes,
+  edges,
+  initialSelectedId,
+}: {
+  nodes: readonly MatrixNodeData[];
+  edges: readonly MatrixEdgeData[];
+  initialSelectedId?: string;
+}) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const gRef = useRef<SVGGElement | null>(null);
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
 
   const [showTransitive, setShowTransitive] = useState<boolean>(false);
   const [conflictSpotlight, setConflictSpotlight] = useState<boolean>(false);
-  const [selectedId, setSelectedId] = useState<string>('ctx-104');
+  const [selectedId, setSelectedId] = useState<string>(initialSelectedId ?? nodes[0]?.id ?? '');
   const [zoomScale, setZoomScale] = useState<number>(1);
   const [layout, setLayout] = useState<{ nodes: PositionedNode[]; edges: PositionedEdge[] }>({
     nodes: [],
@@ -107,8 +91,8 @@ export default function ElkHarrisMatrixExhibit() {
   });
 
   const activeEdges = useMemo(
-    () => (showTransitive ? EDGES : EDGES.filter((e) => !e.transitive)),
-    [showTransitive],
+    () => (showTransitive ? edges : edges.filter((e) => !e.transitive)),
+    [edges, showTransitive],
   );
 
   useEffect(() => {
@@ -124,13 +108,13 @@ export default function ElkHarrisMatrixExhibit() {
         'elk.layered.spacing.nodeNodeBetweenLayers': '52',
         'elk.padding': '[top=36,left=48,bottom=36,right=48]',
       },
-      children: NODES.map((n) => ({ id: n.id, width: NODE_W, height: NODE_H })),
+      children: nodes.map((n) => ({ id: n.id, width: NODE_W, height: NODE_H })),
       edges: activeEdges.map((e) => ({ id: e.id, sources: [e.from], targets: [e.to] })),
     };
 
     elk.layout(graph).then((res) => {
       if (cancelled) return;
-      const nodeById = new Map(NODES.map((n) => [n.id, n]));
+      const nodeById = new Map(nodes.map((n) => [n.id, n]));
       const edgeById = new Map(activeEdges.map((e) => [e.id, e]));
 
       const positionedNodes: PositionedNode[] = (res.children ?? []).map((child) => {
@@ -156,7 +140,7 @@ export default function ElkHarrisMatrixExhibit() {
     return () => {
       cancelled = true;
     };
-  }, [activeEdges]);
+  }, [nodes, activeEdges]);
 
   useEffect(() => {
     const svgEl = svgRef.current;
@@ -193,8 +177,8 @@ export default function ElkHarrisMatrixExhibit() {
     select(svgEl).call(behavior.transform, zoomIdentity.translate(120, 20).scale(0.92));
   };
 
-  const ancestors = useMemo(() => collectCone(selectedId, EDGES, 'up'), [selectedId]);
-  const descendants = useMemo(() => collectCone(selectedId, EDGES, 'down'), [selectedId]);
+  const ancestors = useMemo(() => collectCone(selectedId, edges, 'up'), [selectedId, edges]);
+  const descendants = useMemo(() => collectCone(selectedId, edges, 'down'), [selectedId, edges]);
 
   return (
     <div className="gx-card gx-card-dark">

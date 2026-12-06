@@ -1,34 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
-const CHAPTERS: readonly { step: string; title: string; detail: string; range: [number, number] }[] = [
-  {
-    step: '01',
-    title: 'Sealed Excavation Core',
-    detail: 'Scroll down to explode the stratigraphic assembly. All layers start locked in their baseline spatial alignment.',
-    range: [0, 0.25],
-  },
-  {
-    step: '02',
-    title: 'Outer Surface & Destruction Seal',
-    detail: 'Upper levelling rubble (C-105) and destruction horizon (C-104) lift away, exposing the occupation floor and coin F-04.',
-    range: [0.25, 0.55],
-  },
-  {
-    step: '03',
-    title: 'Internal Constraint Conduits',
-    detail: 'With strata separated along Y, stratigraphic precedence arcs and the STN kernel become directly inspectable.',
-    range: [0.55, 0.8],
-  },
-  {
-    step: '04',
-    title: 'Full Exploded Teardown',
-    detail: 'Maximum separation reveals basal hearth C-101, boundary ditch C-201/C-202, and the glowing Relate graph core.',
-    range: [0.8, 1.01],
-  },
-];
+export interface TeardownChapter {
+  step: string;
+  title: string;
+  detail: string;
+  range: [number, number];
+}
 
-export default function ScrollTeardownExhibit() {
+export default function ScrollTeardownExhibit({
+  chapters,
+}: {
+  chapters: readonly TeardownChapter[];
+}) {
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = useState<number>(0);
@@ -182,7 +166,7 @@ export default function ScrollTeardownExhibit() {
       </div>
 
       <div className="t3-scroll-chapters">
-        {CHAPTERS.map((ch) => {
+        {chapters.map((ch) => {
           const active = progress >= ch.range[0] && progress < ch.range[1];
           return (
             <div key={ch.step} className={active ? 't3-chapter t3-chapter-active' : 't3-chapter'}>
