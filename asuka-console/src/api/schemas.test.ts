@@ -30,7 +30,6 @@ describe('API boundary validators and preferences', () => {
         expect(['bce_ce', 'bc_ad', 'iso']).toContain(parsed.dateNotation);
         expect(['reduced', 'raw']).toContain(parsed.defaultMatrixMode);
         expect(typeof parsed.reduceMotion).toBe('boolean');
-        expect(typeof parsed.developerQueryDrawer).toBe('boolean');
       }),
     );
     expect(parseStoredPreferences(null)).toEqual(DEFAULT_PREFERENCES);

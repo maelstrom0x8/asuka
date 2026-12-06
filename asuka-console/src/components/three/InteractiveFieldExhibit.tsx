@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
-type FieldMode = 'attract' | 'repel' | 'drift';
+export type FieldMode = 'attract' | 'repel' | 'drift';
 
 const FIELD_COUNT = 10000;
 
@@ -32,10 +32,18 @@ void main() {
 }
 `;
 
-export default function InteractiveFieldExhibit() {
+export default function InteractiveFieldExhibit({
+  initialMode = 'attract',
+  showHud = true,
+  className,
+}: {
+  initialMode?: FieldMode;
+  showHud?: boolean;
+  className?: string;
+} = {}) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [mode, setMode] = useState<FieldMode>('attract');
-  const modeRef = useRef<FieldMode>('attract');
+  const [mode, setMode] = useState<FieldMode>(initialMode);
+  const modeRef = useRef<FieldMode>(initialMode);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -200,6 +208,10 @@ export default function InteractiveFieldExhibit() {
       }
     };
   }, []);
+
+  if (!showHud) {
+    return <div ref={mountRef} className={className ?? 't3-canvas-fill'} />;
+  }
 
   return (
     <div className="t3-exhibit-card">

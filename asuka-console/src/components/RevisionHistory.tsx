@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { AlertTriangle, CheckCircle2, Play, Terminal } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { ExcavationWorkspace } from '../api/types';
-import { useInspectorCypher, useRunDiff } from '../api/queries';
+import { useRunDiff } from '../api/queries';
 import { usePreferences } from '../preferences';
 import { formatYearBound } from './matrixLayout';
 import { formatLifecycleStage } from './domainLabels';
@@ -12,11 +12,6 @@ export default function RevisionHistory({ workspace }: { workspace: ExcavationWo
   const notation = preferences.dateNotation;
   const [selectedRunId, setSelectedRunId] = useState<string | undefined>(workspace.runHistory[0]?.id);
   const { data: diffs } = useRunDiff(selectedRunId);
-
-  const [queryText, setQueryText] = useState<string>(
-    'MATCH (c:Context) RETURN c.code AS code, c.trench AS trench, c.contextType AS type ORDER BY c.code',
-  );
-  const queryMutation = useInspectorCypher();
 
   return (
     <div className="ak-inspector-stage">
@@ -105,57 +100,6 @@ export default function RevisionHistory({ workspace }: { workspace: ExcavationWo
           </div>
         )}
       </div>
-
-      {preferences.developerQueryDrawer && (
-        <div className="ak-card">
-          <div className="ak-panel-head">
-            <span className="ak-subtle-label">
-              <Terminal size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              Advanced Read-Only Query Drawer
-            </span>
-            <button
-              type="button"
-              className="ak-btn ak-btn-primary"
-              disabled={queryMutation.isPending}
-              onClick={() => queryMutation.mutate({ cypher: queryText, limit: 100 })}
-            >
-              <Play size={12} />
-              Run query
-            </button>
-          </div>
-          <textarea
-            className="ak-textarea mono"
-            rows={4}
-            value={queryText}
-            onChange={(e) => setQueryText(e.target.value)}
-          />
-          {queryMutation.error && (
-            <div className="ak-alert ak-alert-conflict">{queryMutation.error.message}</div>
-          )}
-          {queryMutation.data && (
-            <div className="ak-table-wrap">
-              <table className="ak-table mono">
-                <thead>
-                  <tr>
-                    {queryMutation.data.columns.map((col) => (
-                      <th key={col}>{col}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {queryMutation.data.rows.map((row, rIdx) => (
-                    <tr key={rIdx}>
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx}>{cell === null || cell === undefined ? 'null' : String(cell)}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

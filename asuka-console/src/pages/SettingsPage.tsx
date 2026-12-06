@@ -111,29 +111,6 @@ export default function SettingsPage() {
             </button>
           </div>
         </motion.section>
-
-        <motion.section
-          className="ak-card"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.1 }}
-        >
-          <h2 className="ak-section-title">Advanced</h2>
-
-          <div className="ak-setting-row">
-            <div>
-              <div className="ak-setting-name">Advanced Query Drawer</div>
-              <p className="ak-muted">Expose a read-only direct query drawer inside the excavation workbench for technical inspection.</p>
-            </div>
-            <button
-              type="button"
-              className={preferences.developerQueryDrawer ? 'ak-btn ak-btn-primary' : 'ak-btn'}
-              onClick={() => updatePreferences({ developerQueryDrawer: !preferences.developerQueryDrawer })}
-            >
-              {preferences.developerQueryDrawer ? 'Enabled' : 'Hidden'}
-            </button>
-          </div>
-        </motion.section>
       </main>
     </div>
   );

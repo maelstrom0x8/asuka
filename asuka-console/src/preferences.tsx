@@ -7,14 +7,12 @@ export interface AsukaPreferences {
   dateNotation: DateNotation;
   defaultMatrixMode: MatrixDefaultMode;
   reduceMotion: boolean;
-  developerQueryDrawer: boolean;
 }
 
 export const DEFAULT_PREFERENCES: AsukaPreferences = {
   dateNotation: 'bce_ce',
   defaultMatrixMode: 'reduced',
   reduceMotion: false,
-  developerQueryDrawer: false,
 };
 
 const STORAGE_KEY = 'asuka.preferences.v2';
@@ -37,16 +35,11 @@ export function parseStoredPreferences(raw: unknown): AsukaPreferences {
       : DEFAULT_PREFERENCES.defaultMatrixMode;
   const reduceMotion =
     typeof raw.reduceMotion === 'boolean' ? raw.reduceMotion : DEFAULT_PREFERENCES.reduceMotion;
-  const developerQueryDrawer =
-    typeof raw.developerQueryDrawer === 'boolean'
-      ? raw.developerQueryDrawer
-      : DEFAULT_PREFERENCES.developerQueryDrawer;
 
   return {
     dateNotation,
     defaultMatrixMode,
     reduceMotion,
-    developerQueryDrawer,
   };
 }
 
@@ -107,4 +100,3 @@ export function usePreferences(): PreferencesContextValue {
   }
   return ctx;
 }
-

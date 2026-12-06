@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { ArrowRight, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { motion, useMotionValueEvent, useScroll, useSpring, useTransform } from 'motion/react';
+import { ArrowRight } from 'lucide-react';
 import { StratigraphicShaderCanvas } from '../components/motion';
 import { PublicFooter, PublicHeader } from '../components/PublicChrome';
 import './LandingPage.css';
+
+const InteractiveFieldExhibit = lazy(() => import('../components/three/InteractiveFieldExhibit'));
 
 function ConflictTraceVisual() {
   return (
@@ -118,126 +120,92 @@ function NextSampleVisual() {
 }
 
 export default function LandingPage() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [playing, setPlaying] = useState<boolean>(false);
-  const [muted, setMuted] = useState<boolean>(true);
-  const [videoAvailable, setVideoAvailable] = useState<boolean>(true);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [vortexActive, setVortexActive] = useState<boolean>(false);
 
-  const togglePlay = () => {
-    const el = videoRef.current;
-    if (!el || !videoAvailable) return;
-    if (el.paused) {
-      void el.play();
-      setPlaying(true);
-    } else {
-      el.pause();
-      setPlaying(false);
+  const { scrollYProgress } = useScroll({
+    target: stageRef,
+    offset: ['start start', 'end end'],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 180,
+    damping: 28,
+    mass: 0.35,
+  });
+
+  const heroScale = useTransform(smoothProgress, [0, 1], [1, 0.86]);
+  const heroOpacity = useTransform(smoothProgress, [0, 0.72], [1, 0]);
+  const heroY = useTransform(smoothProgress, [0, 1], ['0%', '-6%']);
+
+  const vortexScale = useTransform(smoothProgress, [0, 1], [0.84, 1]);
+  const vortexOpacity = useTransform(smoothProgress, [0.1, 0.78], [0, 1]);
+  const vortexY = useTransform(smoothProgress, [0, 1], ['6%', '0%']);
+
+  useMotionValueEvent(scrollYProgress, 'change', (latest) => {
+    const next = latest > 0.5;
+    if (next !== vortexActive) {
+      setVortexActive(next);
     }
-  };
-
-  const toggleMute = () => {
-    const el = videoRef.current;
-    if (!el) return;
-    el.muted = !el.muted;
-    setMuted(el.muted);
-  };
+  });
 
   return (
     <div className="lp-root">
       <PublicHeader />
 
-      <section className="lp-hero">
-        <div className="lp-hero-shader">
-          <StratigraphicShaderCanvas className="lp-shader-canvas" />
-          <div className="lp-hero-scrim" />
-        </div>
-
-        <div className="lp-hero-inner">
+      <div ref={stageRef} className="lp-scroll-stage">
+        <div className="lp-scroll-sticky">
           <motion.div
-            className="lp-hero-copy"
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 250, damping: 28 }}
+            className="lp-vortex-layer"
+            style={{ scale: vortexScale, opacity: vortexOpacity, y: vortexY }}
           >
-            <h1 className="lp-hero-title">
-              Stratigraphy that proves
-              <br />
-              its own chronology.
-            </h1>
-            <p className="lp-hero-lead">
-              Trace dating contradictions back to the trench, hold competing site interpretations side by side, and
-              decide which sample to date next with complete provenance.
-            </p>
-            <div className="lp-hero-actions">
-              <Link to="/excavations" className="lp-hero-cta">
-                Get started
-                <ArrowRight size={15} />
-              </Link>
-            </div>
+            <Suspense fallback={<div className="lp-vortex-fill" />}>
+              <InteractiveFieldExhibit initialMode="attract" showHud={false} className="lp-vortex-fill" />
+            </Suspense>
           </motion.div>
 
-          <motion.div
-            className="lp-video-frame"
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1, type: 'spring', stiffness: 220, damping: 28 }}
+          <motion.section
+            className="lp-hero-layer"
+            style={{
+              y: heroY,
+              opacity: heroOpacity,
+              scale: heroScale,
+              pointerEvents: vortexActive ? 'none' : 'auto',
+            }}
           >
-            <div className="lp-video-viewport">
-              {videoAvailable && (
-                <video
-                  ref={videoRef}
-                  className="lp-video-el"
-                  src="/demo/asuka-walkthrough.mp4"
-                  muted={muted}
-                  playsInline
-                  loop
-                  onError={() => setVideoAvailable(false)}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                />
-              )}
-
-              {(!videoAvailable || !playing) && (
-                <div className="lp-video-poster">
-                  <div className="lp-video-poster-grid" />
-                  <div className="lp-video-poster-center">
-                    <button
-                      type="button"
-                      className="lp-video-play"
-                      onClick={togglePlay}
-                      disabled={!videoAvailable}
-                      aria-label={videoAvailable ? 'Play walkthrough video' : 'Walkthrough video slot'}
-                    >
-                      <Play size={22} />
-                    </button>
-                    <div className="lp-video-caption">
-                      {videoAvailable
-                        ? 'Watch the excavation walkthrough'
-                        : 'Product walkthrough film · 16:9 showcase'}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {videoAvailable && playing && (
-                <div className="lp-video-controls">
-                  <button type="button" className="lp-video-ctrl" onClick={togglePlay} aria-label="Pause">
-                    <Pause size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="lp-video-ctrl"
-                    onClick={toggleMute}
-                    aria-label={muted ? 'Unmute' : 'Mute'}
-                  >
-                    {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                  </button>
-                </div>
-              )}
+            <div className="lp-hero-shader">
+              <StratigraphicShaderCanvas className="lp-shader-canvas" />
+              <div className="lp-hero-scrim" />
             </div>
-          </motion.div>
+
+            <div className="lp-hero-center">
+              <motion.div
+                className="lp-hero-copy"
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ type: 'spring', stiffness: 250, damping: 28 }}
+              >
+                <h1 className="lp-hero-title">
+                  Stratigraphy that proves
+                  <br />
+                  its own chronology.
+                </h1>
+                <p className="lp-hero-lead">
+                  Trace dating contradictions back to the trench, hold competing site interpretations side by side, and
+                  decide which sample to date next with complete provenance.
+                </p>
+                <div className="lp-hero-actions">
+                  <Link to="/excavations" className="lp-hero-cta">
+                    Get started
+                    <ArrowRight size={15} />
+                  </Link>
+                </div>
+              </motion.div>
+            </div>
+
+          </motion.section>
         </div>
-      </section>
+      </div>
 
       <section className="lp-z-sections">
         <motion.div
