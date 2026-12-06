@@ -1,25 +1,46 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { MotionConfig } from "motion/react";
+import { StrictMode, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'motion/react';
+import './index.css';
+import './styles/workbench.css';
+import App from './App';
+import { PreferencesProvider, usePreferences } from './preferences';
 
-import "./index.css";
-import App from "./App";
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: 1,
+    },
+  },
+});
 
-const rootElement = document.getElementById("root");
-
-if (!rootElement) {
-  throw new Error(
-    "Root element #root not found in the document. Check index.html.",
+function MotionGate({ children }: { children: ReactNode }) {
+  const { preferences } = usePreferences();
+  return (
+    <MotionConfig reducedMotion={preferences.reduceMotion ? 'always' : 'user'}>
+      {children}
+    </MotionConfig>
   );
+}
+
+const rootElement = document.getElementById('root');
+if (!rootElement) {
+  throw new Error('Root element #root not found in document.');
 }
 
 createRoot(rootElement).render(
   <StrictMode>
-      <MotionConfig reducedMotion="user">
+    <QueryClientProvider client={queryClient}>
+      <PreferencesProvider>
+        <MotionGate>
           <BrowserRouter>
             <App />
           </BrowserRouter>
-      </MotionConfig>
+        </MotionGate>
+      </PreferencesProvider>
+    </QueryClientProvider>
   </StrictMode>,
 );

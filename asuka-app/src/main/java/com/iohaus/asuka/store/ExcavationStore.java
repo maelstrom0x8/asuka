@@ -171,6 +171,89 @@ public final class ExcavationStore {
         });
     }
 
+    public void createExcavation(ExcavationRecord record) {
+        Objects.requireNonNull(record, "record must not be null");
+        relateStore.writeTransaction(conn -> {
+            conn.query(
+                    """
+                    CREATE (:Excavation {
+                        id: $id, name: $name, siteCode: $siteCode,
+                        sourceFormat: $sourceFormat, license: $license
+                    })
+                    """,
+                    Map.of(
+                            "id", record.id(),
+                            "name", record.name(),
+                            "siteCode", record.siteCode(),
+                            "sourceFormat", record.sourceFormat(),
+                            "license", record.license()));
+            return null;
+        });
+    }
+
+    public void addContext(String excavationId, Context ctx) {
+        Objects.requireNonNull(excavationId, "excavationId must not be null");
+        Objects.requireNonNull(ctx, "ctx must not be null");
+        relateStore.writeTransaction(conn -> {
+            conn.query(
+                    """
+                    MATCH (e:Excavation {id: $excId})
+                    CREATE (c:Context {
+                        id: $id, code: $code, trench: $trench,
+                        contextType: $contextType, description: $description
+                    })
+                    CREATE (e)-[:HAS_CONTEXT]->(c)
+                    """,
+                    Map.of(
+                            "excId", excavationId,
+                            "id", ctx.id(),
+                            "code", ctx.code(),
+                            "trench", ctx.trench(),
+                            "contextType", ctx.contextType(),
+                            "description", ctx.description()));
+            for (LifecycleStage stage : LifecycleStage.values()) {
+                conn.query(
+                        """
+                        MATCH (c:Context {id: $contextId})
+                        CREATE (ev:LifecycleEvent {id: $eventId, contextId: $contextId, stage: $stage})
+                        CREATE (c)-[:HAS_EVENT]->(ev)
+                        """,
+                        Map.of(
+                                "contextId", ctx.id(),
+                                "eventId", eventId(ctx.id(), stage),
+                                "stage", stage.name()));
+            }
+            return null;
+        });
+    }
+
+    public void addRelationClaim(RelationClaim claim) {
+        Objects.requireNonNull(claim, "claim must not be null");
+        relateStore.writeTransaction(conn -> {
+            insertRelationClaim(conn, claim);
+            return null;
+        });
+    }
+
+    public void addFieldNote(FieldNote note) {
+        Objects.requireNonNull(note, "note must not be null");
+        relateStore.writeTransaction(conn -> {
+            conn.query(
+                    """
+                    MATCH (c:Context {id: $contextId})
+                    CREATE (n:FieldNote {id: $id, author: $author, recordedAt: $recordedAt, text: $text})
+                    CREATE (c)-[:HAS_NOTE]->(n)
+                    """,
+                    Map.of(
+                            "contextId", note.contextId(),
+                            "id", note.id(),
+                            "author", note.author(),
+                            "recordedAt", note.recordedAt(),
+                            "text", note.text()));
+            return null;
+        });
+    }
+
     public List<ExcavationRecord> listExcavations() {
         return relateStore.read(conn -> {
             Database.Result res = conn.query(

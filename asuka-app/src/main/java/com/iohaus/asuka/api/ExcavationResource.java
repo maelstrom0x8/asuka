@@ -12,7 +12,9 @@ import com.iohaus.asuka.excavation.AssociationRole;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
 import com.iohaus.asuka.excavation.ConstraintType;
+import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.DatedSample;
+import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
@@ -28,6 +30,7 @@ import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
 import com.iohaus.asuka.store.QueryResult;
 import com.iohaus.asuka.store.StoreException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +83,92 @@ public final class ExcavationResource {
     @GetMapping("/excavations")
     public List<ExcavationRecord> listExcavations() {
         return excavationStore.listExcavations();
+    }
+
+    @PostMapping("/excavations")
+    public ExcavationRecord createExcavation(@RequestBody ApiPayloads.CreateExcavationRequest request) {
+        if (request == null || request.name() == null || request.name().isBlank()) {
+            throw new IllegalArgumentException("name is required");
+        }
+        String slug = request.name().trim().toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+        String suffix = UUID.randomUUID().toString().substring(0, 6);
+        String id = (slug.isEmpty() ? "site" : slug) + "-" + suffix;
+        String siteCode = (request.siteCode() == null || request.siteCode().isBlank())
+                ? id.toUpperCase()
+                : request.siteCode().trim();
+        String license = (request.license() == null || request.license().isBlank())
+                ? "CC-BY-4.0"
+                : request.license().trim();
+        ExcavationRecord record = new ExcavationRecord(id, request.name().trim(), siteCode, "NATIVE", license);
+        excavationStore.createExcavation(record);
+        excavationAnalysis.run(id, "Created excavation", StnProtocol.DEFAULT);
+        return record;
+    }
+
+    @PostMapping("/excavations/{id}/contexts")
+    public AnalysisRunResult addContext(
+            @PathVariable String id,
+            @RequestBody ApiPayloads.AddContextRequest request) {
+        if (request == null || request.code() == null || request.code().isBlank()) {
+            throw new IllegalArgumentException("code is required");
+        }
+        excavationStore.loadExcavation(id)
+                .orElseThrow(() -> new StoreException("Excavation not found: " + id));
+        String contextId = "ctx-" + UUID.randomUUID().toString().substring(0, 8);
+        String trench = (request.trench() == null || request.trench().isBlank()) ? "Trench A" : request.trench().trim();
+        String contextType = (request.contextType() == null || request.contextType().isBlank())
+                ? "DEPOSIT"
+                : request.contextType().trim();
+        String description = request.description() == null ? "" : request.description().trim();
+        excavationStore.addContext(id, new Context(contextId, request.code().trim(), trench, contextType, description));
+        return excavationAnalysis.run(id, "Added context " + request.code().trim(), StnProtocol.DEFAULT);
+    }
+
+    @PostMapping("/excavations/{id}/relations")
+    public AnalysisRunResult addRelation(
+            @PathVariable String id,
+            @RequestBody ApiPayloads.AddRelationRequest request) {
+        if (request == null
+                || request.fromContextId() == null
+                || request.toContextId() == null
+                || request.relationType() == null) {
+            throw new IllegalArgumentException("fromContextId, toContextId, and relationType are required");
+        }
+        if (request.fromContextId().equals(request.toContextId())) {
+            throw new IllegalArgumentException("A context cannot relate to itself");
+        }
+        excavationStore.loadExcavation(id)
+                .orElseThrow(() -> new StoreException("Excavation not found: " + id));
+        RelationType type = RelationType.valueOf(request.relationType().trim());
+        String claimId = "rel-" + UUID.randomUUID().toString().substring(0, 8);
+        RelationClaim claim = new RelationClaim(
+                claimId,
+                request.fromContextId(),
+                request.toContextId(),
+                type,
+                ClaimStatus.ACCEPTED,
+                ConfidenceLevel.HIGH,
+                optionalNonBlank(request.noteId()),
+                request.sourceQuote() == null ? "" : request.sourceQuote().trim(),
+                request.recordedBy() == null ? "" : request.recordedBy().trim());
+        excavationStore.addRelationClaim(claim);
+        return excavationAnalysis.run(id, "Added relation " + type.name(), StnProtocol.DEFAULT);
+    }
+
+    @PostMapping("/excavations/{id}/notes")
+    public FieldNote addFieldNote(
+            @PathVariable String id,
+            @RequestBody ApiPayloads.AddFieldNoteRequest request) {
+        if (request == null || request.contextId() == null || request.text() == null || request.text().isBlank()) {
+            throw new IllegalArgumentException("contextId and text are required");
+        }
+        excavationStore.loadExcavation(id)
+                .orElseThrow(() -> new StoreException("Excavation not found: " + id));
+        String noteId = "note-" + UUID.randomUUID().toString().substring(0, 8);
+        String author = (request.author() == null || request.author().isBlank()) ? "Field Archaeologist" : request.author().trim();
+        FieldNote note = new FieldNote(noteId, request.contextId(), author, Instant.now().toString(), request.text().trim());
+        excavationStore.addFieldNote(note);
+        return note;
     }
 
     @GetMapping("/excavations/{id}")

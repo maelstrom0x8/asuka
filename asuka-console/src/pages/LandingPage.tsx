@@ -35,19 +35,19 @@ function ConflictTraceVisual() {
           fill="none"
         />
         <g>
-          <rect x="52" y="54" width="176" height="40" rx="6" fill="#0e2747" stroke="#2b4f7a" />
+          <rect x="52" y="54" width="176" height="40" fill="#0e2747" stroke="#2b4f7a" />
           <text x="66" y="78" fill="#f5f5f0" fontSize="12" className="mono">Context 101 · 1080-1160 CE</text>
         </g>
         <g>
-          <rect x="52" y="130" width="176" height="40" rx="6" fill="rgba(217,68,54,0.14)" stroke="#d94436" />
+          <rect x="52" y="130" width="176" height="40" fill="rgba(217,68,54,0.14)" stroke="#d94436" />
           <text x="66" y="154" fill="#f5f5f0" fontSize="12" className="mono">Context 104 · Hearth Floor</text>
         </g>
         <g>
-          <rect x="52" y="206" width="176" height="40" rx="6" fill="#0e2747" stroke="#2b4f7a" />
+          <rect x="52" y="206" width="176" height="40" fill="#0e2747" stroke="#2b4f7a" />
           <text x="66" y="230" fill="#a8bdd6" fontSize="12" className="mono">Context 107 · Clay Seal</text>
         </g>
         <g>
-          <rect x="308" y="186" width="148" height="64" rx="6" fill="#040d1a" stroke="#d94436" />
+          <rect x="308" y="186" width="148" height="64" fill="#040d1a" stroke="#d94436" />
           <text x="320" y="208" fill="#f29991" fontSize="10" className="mono">TRENCH NOTE 14</text>
           <text x="320" y="226" fill="#f5f5f0" fontSize="11.5">Root disturbance along</text>
           <text x="320" y="241" fill="#a8bdd6" fontSize="11.5">coin edge in 104</text>
@@ -72,16 +72,16 @@ function CompetingChronologiesVisual() {
         <text x="255" y="270" fill="#7690ad" fontSize="10.5" className="mono">1150 CE</text>
         <text x="355" y="270" fill="#7690ad" fontSize="10.5" className="mono">1250 CE</text>
 
-        <rect x="34" y="60" width="412" height="72" rx="8" fill="#040d1a" stroke="#5bb561" />
+        <rect x="34" y="60" width="412" height="72" fill="#040d1a" stroke="#5bb561" />
         <text x="52" y="84" fill="#5bb561" fontSize="11" className="mono">INTERPRETATION A · SUPPORTED</text>
-        <rect x="116" y="98" width="146" height="16" rx="4" fill="rgba(91,181,97,0.34)" stroke="#5bb561" />
+        <rect x="116" y="98" width="146" height="16" fill="rgba(91,181,97,0.34)" stroke="#5bb561" />
 
-        <rect x="34" y="152" width="412" height="72" rx="8" fill="#040d1a" stroke="#2b4f7a" />
+        <rect x="34" y="152" width="412" height="72" fill="#040d1a" stroke="#2b4f7a" />
         <text x="52" y="176" fill="#a8bdd6" fontSize="11" className="mono">INTERPRETATION B · SUPPORTED</text>
-        <rect x="242" y="190" width="152" height="16" rx="4" fill="rgba(31,86,150,0.42)" stroke="#4c84c2" />
+        <rect x="242" y="190" width="152" height="16" fill="rgba(31,86,150,0.42)" stroke="#4c84c2" />
 
         <line x1="252" y1="44" x2="252" y2="244" stroke="#ddf13e" strokeWidth="1.4" strokeDasharray="4 4" />
-        <rect x="206" y="20" width="92" height="22" rx="4" fill="#ddf13e" />
+        <rect x="206" y="20" width="92" height="22" fill="#ddf13e" />
         <text x="219" y="34" fill="#081b33" fontSize="10.5" className="mono">1120 CE SPLIT</text>
       </svg>
     </div>
@@ -92,7 +92,7 @@ function NextSampleVisual() {
   return (
     <div className="lp-z-visual" aria-hidden="true">
       <svg viewBox="0 0 480 300" className="lp-z-svg">
-        <rect x="38" y="44" width="404" height="62" rx="8" fill="rgba(221,241,62,0.07)" stroke="#ddf13e" />
+        <rect x="38" y="44" width="404" height="62" fill="rgba(221,241,62,0.07)" stroke="#ddf13e" />
         <text x="56" y="69" fill="#ddf13e" fontSize="11" className="mono">HIGHEST-VALUE SAMPLE · S-09 CHARCOAL</text>
         <text x="56" y="90" fill="#f5f5f0" fontSize="12.5">Context 204 · Resolves remaining chronological split</text>
 
@@ -103,12 +103,12 @@ function NextSampleVisual() {
           fill="none"
         />
 
-        <rect x="38" y="164" width="188" height="86" rx="8" fill="#040d1a" stroke="#5bb561" />
+        <rect x="38" y="164" width="188" height="86" fill="#040d1a" stroke="#5bb561" />
         <text x="54" y="188" fill="#5bb561" fontSize="10.5" className="mono">BEFORE 1120 CE</text>
         <text x="54" y="211" fill="#f5f5f0" fontSize="12.5">Interpretation B ruled out</text>
         <text x="54" y="232" fill="#a8bdd6" fontSize="11.5">Narrows site span by 68 yrs</text>
 
-        <rect x="254" y="164" width="188" height="86" rx="8" fill="#040d1a" stroke="#4c84c2" />
+        <rect x="254" y="164" width="188" height="86" fill="#040d1a" stroke="#4c84c2" />
         <text x="270" y="188" fill="#a8bdd6" fontSize="10.5" className="mono">AFTER 1120 CE</text>
         <text x="270" y="211" fill="#f5f5f0" fontSize="12.5">Interpretation A ruled out</text>
         <text x="270" y="232" fill="#a8bdd6" fontSize="11.5">Confirms late phase rebuild</text>

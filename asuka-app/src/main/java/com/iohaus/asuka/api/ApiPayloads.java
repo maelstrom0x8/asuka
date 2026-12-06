@@ -69,4 +69,22 @@ public final class ApiPayloads {
 
     public record AgentAskRequest(String question) {
     }
+
+    public record CreateExcavationRequest(String name, String siteCode, String license) {
+    }
+
+    public record AddContextRequest(String code, String trench, String contextType, String description) {
+    }
+
+    public record AddRelationRequest(
+            String fromContextId,
+            String toContextId,
+            String relationType,
+            String noteId,
+            String sourceQuote,
+            String recordedBy) {
+    }
+
+    public record AddFieldNoteRequest(String contextId, String author, String text) {
+    }
 }

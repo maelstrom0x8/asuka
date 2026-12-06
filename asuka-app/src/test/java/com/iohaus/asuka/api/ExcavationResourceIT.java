@@ -2,10 +2,12 @@ package com.iohaus.asuka.api;
 
 import com.iohaus.asuka.agent.AgentResponse;
 import com.iohaus.asuka.excavation.CalibratedInterval;
+import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.InterpretationStatus;
 import com.iohaus.asuka.store.AnalysisRunResult;
 import com.iohaus.asuka.store.BoundDiffRow;
 import com.iohaus.asuka.store.ConflictNoteHit;
+import com.iohaus.asuka.store.ExcavationRecord;
 import com.iohaus.asuka.store.QueryResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -171,5 +173,66 @@ class ExcavationResourceIT {
         assertThat(agentReply).isNotNull();
         assertThat(agentReply.online()).isFalse();
         assertThat(agentReply.answer()).contains("interp-a");
+    }
+
+    @Test
+    void createExcavationAndAuthorStratigraphy() {
+        RestClient client = RestClient.create("http://localhost:" + port);
+
+        ExcavationRecord created = client.post()
+                .uri("/api/excavations")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiPayloads.CreateExcavationRequest("Blackmoor Hill", "BMH-26", "CC-BY-4.0"))
+                .retrieve()
+                .body(ExcavationRecord.class);
+        assertThat(created).isNotNull();
+        assertThat(created.name()).isEqualTo("Blackmoor Hill");
+        assertThat(created.siteCode()).isEqualTo("BMH-26");
+
+        AnalysisRunResult afterCtx1 = client.post()
+                .uri("/api/excavations/" + created.id() + "/contexts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiPayloads.AddContextRequest("101", "Trench A", "DEPOSIT", "Upper hearth layer"))
+                .retrieve()
+                .body(AnalysisRunResult.class);
+        assertThat(afterCtx1).isNotNull();
+        assertThat(afterCtx1.run().isFeasible()).isTrue();
+
+        AnalysisRunResult afterCtx2 = client.post()
+                .uri("/api/excavations/" + created.id() + "/contexts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiPayloads.AddContextRequest("102", "Trench A", "SURFACE", "Compacted clay floor"))
+                .retrieve()
+                .body(AnalysisRunResult.class);
+        assertThat(afterCtx2).isNotNull();
+        assertThat(afterCtx2.run().isFeasible()).isTrue();
+
+        ApiPayloads.ExcavationWorkspaceResponse ws = client.get()
+                .uri("/api/excavations/" + created.id())
+                .retrieve()
+                .body(ApiPayloads.ExcavationWorkspaceResponse.class);
+        assertThat(ws).isNotNull();
+        assertThat(ws.contexts()).hasSize(2);
+
+        String ctx1Id = ws.contexts().get(0).id();
+        String ctx2Id = ws.contexts().get(1).id();
+
+        FieldNote note = client.post()
+                .uri("/api/excavations/" + created.id() + "/notes")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiPayloads.AddFieldNoteRequest(ctx1Id, "E. Vance", "Hearth rests cleanly on clay floor."))
+                .retrieve()
+                .body(FieldNote.class);
+        assertThat(note).isNotNull();
+
+        AnalysisRunResult afterRel = client.post()
+                .uri("/api/excavations/" + created.id() + "/relations")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiPayloads.AddRelationRequest(
+                        ctx1Id, ctx2Id, "ABOVE", note.id(), "Hearth rests cleanly on clay floor.", "E. Vance"))
+                .retrieve()
+                .body(AnalysisRunResult.class);
+        assertThat(afterRel).isNotNull();
+        assertThat(afterRel.run().isFeasible()).isTrue();
     }
 }
