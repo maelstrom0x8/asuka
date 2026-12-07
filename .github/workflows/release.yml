@@ -31,10 +31,6 @@ jobs:
             target: linux-arm64
             is_linux: true
             xmx: -J-Xmx10g
-          - os: macos-14
-            target: darwin-arm64
-            is_linux: false
-            xmx: -J-Xmx5g
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
