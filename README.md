@@ -92,7 +92,7 @@ All reasoning, persistence, import/export, and workbench workflows run offline w
 ```bash
 export ASUKA_AI_PROVIDER=openai
 export OPENAI_API_KEY=your-key
-export OPENAI_BASE_URL=https://api.openai.com
+export OPENAI_BASE_URL=https://api.openai.com/v1
 ./mvnw -pl asuka-app spring-boot:run
 ```
 

@@ -12,9 +12,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 
 public final class InvestigativeAgent {
+
+    private static final Logger LOG = LoggerFactory.getLogger(InvestigativeAgent.class);
 
     private static final String SYSTEM_PROMPT = """
             You are Asuka's non-authoritative archaeological investigative assistant.
@@ -72,7 +76,8 @@ public final class InvestigativeAgent {
                         content == null ? "" : content,
                         usedTools,
                         notes);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException ex) {
+                LOG.warn("LLM investigation failed for excavation '{}'; degrading to offline summary", excavationId, ex);
                 agentTools.drainInvokedTools();
                 return offlineSummary(excavationId, question, "OFFLINE_FALLBACK");
             }

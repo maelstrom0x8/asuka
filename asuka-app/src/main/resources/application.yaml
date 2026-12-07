@@ -9,7 +9,7 @@ spring:
       chat: ${ASUKA_AI_PROVIDER:none}
     openai:
       api-key: ${OPENAI_API_KEY:disabled}
-      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
 
 server:
   address: ${SERVER_ADDRESS:127.0.0.1}
