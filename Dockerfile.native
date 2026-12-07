@@ -1,4 +1,4 @@
-FROM debian:bookworm-slim
+FROM ubuntu:24.04
 
 LABEL org.opencontainers.image.source="https://github.com/maelstrom0x8/asuka"
 LABEL org.opencontainers.image.description="Local-first archaeological stratigraphy and chronological reasoning engine"
@@ -10,10 +10,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system asuka \
     && useradd --system --gid asuka --home-dir /tmp --shell /usr/sbin/nologin asuka \
-    && mkdir -p /data/excavation-store \
-    && chown -R asuka:asuka /data
+    && mkdir -p /data/excavation-store /app/fixtures/alder-ridge \
+    && chown -R asuka:asuka /data /app
 
 COPY native-bin/linux-${TARGETARCH}/asuka /usr/local/bin/asuka
+COPY fixtures/alder-ridge/excavation.json /app/fixtures/alder-ridge/excavation.json
 RUN chmod 0755 /usr/local/bin/asuka
 
 ENV SERVER_ADDRESS=0.0.0.0

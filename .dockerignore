@@ -1,2 +1,3 @@
 *
 !native-bin/**
+!fixtures/alder-ridge/excavation.json

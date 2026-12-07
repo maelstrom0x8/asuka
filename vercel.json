@@ -4,5 +4,8 @@
   "installCommand": "npm --prefix asuka-console ci",
   "buildCommand": "npm --prefix asuka-console run build",
   "outputDirectory": "asuka-console/dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "https://asuka-api.fly.dev/api/$1" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
