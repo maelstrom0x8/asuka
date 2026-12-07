@@ -36,6 +36,7 @@
         <flatten-plugin.version>1.10.1</flatten-plugin.version>
         <install-plugin.version>3.2.0</install-plugin.version>
         <jar-plugin.version>3.5.1</jar-plugin.version>
+        <native-build-tools-plugin.version>1.1.18</native-build-tools-plugin.version>
         <os-plugin.version>1.7.1</os-plugin.version>
         <resources-plugin.version>3.5.0</resources-plugin.version>
         <site-plugin.version>3.22.0</site-plugin.version>
@@ -109,6 +110,11 @@
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.graalvm.buildtools</groupId>
+                    <artifactId>native-maven-plugin</artifactId>
+                    <version>${native-build-tools-plugin.version}</version>
                 </plugin>
             </plugins>
         </pluginManagement>

@@ -1,0 +1,24 @@
+FROM debian:bookworm-slim
+
+ARG TARGETARCH
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system asuka \
+    && useradd --system --gid asuka --home-dir /tmp --shell /usr/sbin/nologin asuka \
+    && mkdir -p /data/excavation-store \
+    && chown -R asuka:asuka /data
+
+COPY native-bin/linux-${TARGETARCH}/asuka /usr/local/bin/asuka
+RUN chmod 0755 /usr/local/bin/asuka
+
+ENV PORT=8080
+ENV ASUKA_STORE_PATH=/data/excavation-store
+ENV HOME=/tmp
+
+EXPOSE 8080
+VOLUME ["/data/excavation-store"]
+
+USER asuka
+ENTRYPOINT ["/usr/local/bin/asuka"]

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Run Maven unit and integration tests
+        run: ./mvnw verify
+
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: asuka-console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: asuka-console/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint, test, and build console
+        run: npm run lint && npm run test && npm run build
