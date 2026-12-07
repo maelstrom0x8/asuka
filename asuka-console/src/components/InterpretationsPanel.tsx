@@ -21,9 +21,21 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
   const topCandidate = workspace.latestAnalysis.rankedInvestigations[0];
-  const targetFind = topCandidate
-    ? workspace.finds.find((f) => f.id === topCandidate.targetId)
-    : workspace.finds.find((f) => f.isDatable);
+  const isClaimReverification = topCandidate?.actionType === 'REVERIFY_CONTESTED_CLAIM';
+  const targetFind =
+    topCandidate && topCandidate.actionType === 'DATE_UNDATED_FIND'
+      ? workspace.finds.find((f) => f.id === topCandidate.targetId)
+      : undefined;
+  const targetContext = targetFind
+    ? workspace.contexts.find((c) => c.id === targetFind.contextId)
+    : undefined;
+  const targetUseAbsent = targetContext?.useLifecycleMode === 'ABSENT';
+  const targetRelationClaim = isClaimReverification
+    ? workspace.relationClaims.find((r) => r.id === topCandidate.targetId)
+    : undefined;
+  const targetAssociationClaim = isClaimReverification
+    ? workspace.associationClaims.find((a) => a.id === topCandidate.targetId)
+    : undefined;
 
   const updateInterval = (index: number, field: 'earliest' | 'latest' | 'probability', value: string) => {
     setDraft((prev) => ({
@@ -50,7 +62,12 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
     e.preventDefault();
     if (!targetFind) return;
 
-    const validated = validateSampleFormDraft(draft, targetFind.contextId, workspace.fieldNotes);
+    const validated = validateSampleFormDraft(
+      draft,
+      targetFind.contextId,
+      workspace.fieldNotes,
+      targetContext?.useLifecycleMode ?? 'INTERVAL',
+    );
     if (!validated.ok) {
       setValidationErrors(validated.errors);
       return;
@@ -118,7 +135,7 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
           <div className="ak-panel-head">
             <span className="ak-subtle-label">
               <Compass size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-              Recommended next sample
+              {isClaimReverification ? 'Recommended claim re-verification' : 'Recommended next sample'}
             </span>
             <span className="mono ak-muted-sm">
               Eliminates at least {topCandidate.minEliminated}
@@ -140,6 +157,19 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
               </div>
             ))}
           </div>
+
+          {isClaimReverification && (
+            <div className="ak-muted-sm" style={{ marginTop: 8 }}>
+              Re-verify contested claim{' '}
+              <span className="mono">{topCandidate.targetId}</span>
+              {targetRelationClaim
+                ? ` (${targetRelationClaim.relationType}, status ${targetRelationClaim.status})`
+                : targetAssociationClaim
+                  ? ` (${targetAssociationClaim.associationRole}, status ${targetAssociationClaim.status})`
+                  : ''}
+              {' '}using field documentation before updating its status.
+            </div>
+          )}
 
           {targetFind && !showDateForm && (
             <button
@@ -241,11 +271,11 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
                 <label className="ak-field">
                   <span>Lifecycle stage</span>
                   <select
-                    value={draft.stage}
+                    value={targetUseAbsent && draft.stage === 'USE' ? 'FORMATION' : draft.stage}
                     onChange={(e) => setDraft((prev) => ({ ...prev, stage: e.target.value as LifecycleStage }))}
                   >
                     <option value="FORMATION">Formation</option>
-                    <option value="USE">Use</option>
+                    {!targetUseAbsent && <option value="USE">Use</option>}
                     <option value="CLOSURE">Closure</option>
                   </select>
                 </label>

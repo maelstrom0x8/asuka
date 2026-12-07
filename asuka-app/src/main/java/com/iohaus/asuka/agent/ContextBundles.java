@@ -13,6 +13,8 @@ public final class ContextBundles {
         OBSERVATION,
         ACCEPTED_ASSERTION,
         PROPOSED_ASSERTION,
+        DISPUTED_ASSERTION,
+        REJECTED_ASSERTION,
         LAB_RECORD,
         INTERPRETATION,
         DERIVED_COMPUTATION

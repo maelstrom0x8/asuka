@@ -120,6 +120,7 @@ class AsukaConfiguration {
     AsukaFixtureSeeder asukaFixtureSeeder(
             PhaserJsonImporter phaserJsonImporter,
             ExcavationStore excavationStore,
+            AnalysisRunStore analysisRunStore,
             ExcavationAnalysis excavationAnalysis,
             ConfigurableApplicationContext applicationContext,
             @Value("${asuka.seed.fixture:}") String fixturePath,
@@ -127,6 +128,7 @@ class AsukaConfiguration {
         return new AsukaFixtureSeeder(
                 phaserJsonImporter,
                 excavationStore,
+                analysisRunStore,
                 excavationAnalysis,
                 applicationContext,
                 fixturePath,

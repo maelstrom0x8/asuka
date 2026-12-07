@@ -1,4 +1,5 @@
 export type LifecycleStage = 'FORMATION' | 'USE' | 'CLOSURE';
+export type UseLifecycleMode = 'INTERVAL' | 'INSTANTANEOUS' | 'ABSENT';
 export type ClaimStatus = 'PROPOSED' | 'ACCEPTED' | 'DISPUTED' | 'REJECTED';
 export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 export type RelationType =
@@ -42,6 +43,7 @@ export interface ContextRecord {
   trench: string;
   contextType: string;
   description: string;
+  useLifecycleMode?: UseLifecycleMode;
 }
 
 export interface FieldNoteRecord {
@@ -249,6 +251,8 @@ export type EpistemicLayer =
   | 'OBSERVATION'
   | 'ACCEPTED_ASSERTION'
   | 'PROPOSED_ASSERTION'
+  | 'DISPUTED_ASSERTION'
+  | 'REJECTED_ASSERTION'
   | 'LAB_RECORD'
   | 'INTERPRETATION'
   | 'DERIVED_COMPUTATION';

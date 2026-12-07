@@ -284,6 +284,23 @@ class ExcavationAnalysisIT {
                     .orElseThrow();
             assertThat(restoredAssoc.associationRole()).isEqualTo(AssociationRole.PRIMARY_DEPOSITION);
             assertThat(restoredAssoc.previousActiveRole()).isEmpty();
+
+            store.addContext("exc-site-a", new Context(
+                    "ctx-cut", "C-CUT", "T1", "CUT", "instantaneous pit cut",
+                    com.iohaus.asuka.excavation.UseLifecycleMode.ABSENT));
+            DatedSample orphanCandidate = new DatedSample(
+                    "smp-orphan-check", "find-01", Optional.of("OxA-55555"), Optional.of("920 +/- 20 BP"),
+                    Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                    List.of(new CalibratedInterval(1040, 1170, 0.954)), 1040, 1170, true);
+            AssociationClaim absentUseAssoc = new AssociationClaim(
+                    "assoc-absent-use", "smp-orphan-check", "ctx-cut", LifecycleStage.USE,
+                    AssociationRole.USE_PHASE_DEPOSIT, ConstraintType.CONTAINED_WITHIN,
+                    ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "E");
+            assertThatThrownBy(() -> store.addDatedSample("exc-site-a", orphanCandidate, absentUseAssoc))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Lifecycle stage USE is not present");
+            assertThat(store.loadExcavation("exc-site-a").orElseThrow().datedSamples())
+                    .noneMatch(s -> s.id().equals("smp-orphan-check"));
         }
     }
 

@@ -108,6 +108,77 @@ class AgentGuardrailsIT {
 
             ContextBundles.RelatedEvidenceBundle related = tools.findRelatedEvidence("exc-alder-ridge", "ctx-102", 2);
             assertThat(related.items()).anyMatch(i -> i.entityId().equals("note-02"));
+            assertThat(related.items()).anyMatch(i -> i.entityType().equals("Find"));
+            assertThat(related.items()).anyMatch(i -> i.entityType().equals("DatedSample"));
+            assertThat(related.items()).anyMatch(i -> i.entityType().equals("AssociationClaim"));
+            assertThat(related.items())
+                    .noneMatch(i -> i.entityId().equals("ctx-202") || i.entityId().equals("rel-theory-a"));
+
+            excavationStore.addRelationClaim(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.RelationClaim(
+                            "rel-corr-01",
+                            "ctx-101",
+                            "ctx-102",
+                            com.iohaus.asuka.excavation.RelationType.CORRELATES_WITH,
+                            com.iohaus.asuka.excavation.ClaimStatus.ACCEPTED,
+                            com.iohaus.asuka.excavation.ConfidenceLevel.HIGH,
+                            java.util.Optional.of("note-01"),
+                            "Foundation footing C-102 rests directly on hearth clay C-101",
+                            "M. Okafor"));
+            excavationStore.addRelationClaim(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.RelationClaim(
+                            "rel-disputed-01",
+                            "ctx-101",
+                            "ctx-201",
+                            com.iohaus.asuka.excavation.RelationType.ABOVE,
+                            com.iohaus.asuka.excavation.ClaimStatus.DISPUTED,
+                            com.iohaus.asuka.excavation.ConfidenceLevel.LOW,
+                            java.util.Optional.empty(),
+                            "",
+                            "M. Okafor"));
+            excavationStore.addDatedSample(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.DatedSample(
+                            "smp-nonhull",
+                            "find-01",
+                            java.util.Optional.of("OxA-99999"),
+                            java.util.Optional.of("940 +/- 20 BP"),
+                            java.util.Optional.of("IntCal20"),
+                            "OxCal 4.4",
+                            0.954,
+                            java.util.List.of(new com.iohaus.asuka.excavation.CalibratedInterval(1030, 1155, 0.954)),
+                            1030,
+                            1155,
+                            false),
+                    new com.iohaus.asuka.excavation.AssociationClaim(
+                            "assoc-nonhull",
+                            "smp-nonhull",
+                            "ctx-101",
+                            com.iohaus.asuka.excavation.LifecycleStage.FORMATION,
+                            com.iohaus.asuka.excavation.AssociationRole.PRIMARY_DEPOSITION,
+                            com.iohaus.asuka.excavation.ConstraintType.CONTAINED_WITHIN,
+                            com.iohaus.asuka.excavation.ClaimStatus.ACCEPTED,
+                            com.iohaus.asuka.excavation.ConfidenceLevel.HIGH,
+                            java.util.Optional.empty(),
+                            "",
+                            "M. Okafor"));
+
+            ContextBundles.ChronologyExplanationBundle filteredExplanation = tools.explainChronology("exc-alder-ridge", "ctx-101");
+            assertThat(filteredExplanation.constrainingClaims())
+                    .noneMatch(i -> i.entityId().equals("rel-corr-01") || i.entityId().equals("assoc-nonhull"));
+            assertThat(filteredExplanation.uncertainties())
+                    .anyMatch(u -> u.contains("rel-corr-01"))
+                    .anyMatch(u -> u.contains("assoc-nonhull"));
+
+            ContextBundles.RelatedEvidenceBundle disputedTrace = tools.traceEvidence("exc-alder-ridge", "RELATION_CLAIM", "rel-disputed-01");
+            assertThat(disputedTrace.items())
+                    .anyMatch(i -> i.entityId().equals("rel-disputed-01")
+                            && i.layer() == ContextBundles.EpistemicLayer.DISPUTED_ASSERTION);
+
+            ContextBundles.RelatedEvidenceBundle noDisputedHop = tools.findRelatedEvidence("exc-alder-ridge", "ctx-101", 1);
+            assertThat(noDisputedHop.items()).noneMatch(i -> i.entityId().equals("ctx-201"));
 
             ContextBundles.InterpretationComparisonBundle comparison = tools.compareInterpretations("exc-alder-ridge", "interp-a", "interp-b");
             assertThat(comparison.onlyInA()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-a");

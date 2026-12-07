@@ -37,6 +37,7 @@ import type {
   RelationClaimRecord,
   RelationType,
   SourceKind,
+  UseLifecycleMode,
 } from './types';
 
 export class ApiError extends Error {
@@ -109,6 +110,7 @@ function asEnum<T extends string>(value: unknown, allowed: readonly T[], label: 
 }
 
 const STAGES: readonly LifecycleStage[] = ['FORMATION', 'USE', 'CLOSURE'];
+const USE_LIFECYCLE_MODES: readonly UseLifecycleMode[] = ['INTERVAL', 'INSTANTANEOUS', 'ABSENT'];
 const STATUSES: readonly ClaimStatus[] = ['PROPOSED', 'ACCEPTED', 'DISPUTED', 'REJECTED'];
 const CONFIDENCES: readonly ConfidenceLevel[] = ['HIGH', 'MEDIUM', 'LOW'];
 const RELATIONS: readonly RelationType[] = [
@@ -144,6 +146,8 @@ const EPISTEMIC_LAYERS: readonly EpistemicLayer[] = [
   'OBSERVATION',
   'ACCEPTED_ASSERTION',
   'PROPOSED_ASSERTION',
+  'DISPUTED_ASSERTION',
+  'REJECTED_ASSERTION',
   'LAB_RECORD',
   'INTERPRETATION',
   'DERIVED_COMPUTATION',
@@ -176,12 +180,14 @@ export function parseExcavationList(raw: unknown): ExcavationRecord[] {
 
 function parseContext(raw: unknown): ContextRecord {
   const o = asObject(raw, 'Context');
+  const rawMode = asOptionalString(o.useLifecycleMode);
   return {
     id: asString(o.id, 'context.id'),
     code: asString(o.code, 'context.code'),
     trench: asString(o.trench, 'context.trench'),
     contextType: asString(o.contextType, 'context.contextType'),
     description: asString(o.description, 'context.description'),
+    useLifecycleMode: rawMode ? asEnum(rawMode, USE_LIFECYCLE_MODES, 'context.useLifecycleMode') : 'INTERVAL',
   };
 }
 

@@ -548,6 +548,7 @@ public final class ExcavationStore {
         relateStore.writeTransaction(conn -> {
             assertFindInExcavation(conn, excavationId, sample.findId());
             assertContextInExcavation(conn, excavationId, associationClaim.contextId());
+            assertLifecycleEventInExcavation(conn, excavationId, associationClaim.contextId(), associationClaim.stage());
             if (associationClaim.noteId().isPresent()) {
                 assertNoteContainsQuote(
                         conn,
@@ -703,6 +704,7 @@ public final class ExcavationStore {
     }
 
     private void insertAssociationClaim(Database.Connection conn, String excavationId, AssociationClaim claim) {
+        assertLifecycleEventInExcavation(conn, excavationId, claim.contextId(), claim.stage());
         conn.query(
                 """
                 MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(:Find)-[:HAS_SAMPLE]->(s:DatedSample {id: $sampleId, excavationId: $excId})
@@ -769,6 +771,28 @@ public final class ExcavationStore {
         if (res.rows().isEmpty()) {
             throw new IllegalArgumentException(
                     "Context " + contextId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static void assertLifecycleEventInExcavation(
+            Database.Connection conn,
+            String excavationId,
+            String contextId,
+            LifecycleStage stage) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context {id: $contextId, excavationId: $excId})
+                      -[:HAS_EVENT]->(ev:LifecycleEvent {id: $eventId, excavationId: $excId})
+                RETURN ev.id LIMIT 1
+                """,
+                Map.of(
+                        "excId", excavationId,
+                        "contextId", contextId,
+                        "eventId", eventId(excavationId, contextId, stage)));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Lifecycle stage " + stage.name() + " is not present on context "
+                            + contextId + " in excavation " + excavationId);
         }
     }
 

@@ -3,6 +3,7 @@ package com.iohaus.asuka.io;
 import com.iohaus.asuka.ExcavationAnalysis;
 import com.iohaus.asuka.engine.StnProtocol;
 import com.iohaus.asuka.store.AnalysisRunResult;
+import com.iohaus.asuka.store.AnalysisRunStore;
 import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
 import java.nio.file.Path;
@@ -21,6 +22,7 @@ public final class AsukaFixtureSeeder implements ApplicationRunner {
 
     private final PhaserJsonImporter phaserJsonImporter;
     private final ExcavationStore excavationStore;
+    private final AnalysisRunStore analysisRunStore;
     private final ExcavationAnalysis excavationAnalysis;
     private final ConfigurableApplicationContext applicationContext;
     private final String fixturePath;
@@ -29,12 +31,14 @@ public final class AsukaFixtureSeeder implements ApplicationRunner {
     public AsukaFixtureSeeder(
             PhaserJsonImporter phaserJsonImporter,
             ExcavationStore excavationStore,
+            AnalysisRunStore analysisRunStore,
             ExcavationAnalysis excavationAnalysis,
             ConfigurableApplicationContext applicationContext,
             String fixturePath,
             boolean exitAfter) {
         this.phaserJsonImporter = Objects.requireNonNull(phaserJsonImporter, "phaserJsonImporter must not be null");
         this.excavationStore = Objects.requireNonNull(excavationStore, "excavationStore must not be null");
+        this.analysisRunStore = Objects.requireNonNull(analysisRunStore, "analysisRunStore must not be null");
         this.excavationAnalysis = Objects.requireNonNull(excavationAnalysis, "excavationAnalysis must not be null");
         this.applicationContext = applicationContext;
         this.fixturePath = fixturePath == null ? "" : fixturePath.trim();
@@ -60,8 +64,15 @@ public final class AsukaFixtureSeeder implements ApplicationRunner {
         ExcavationSnapshot snapshot = phaserJsonImporter.parseFile(path);
         String excId = snapshot.excavation().id();
         if (excavationStore.loadExcavation(excId).isPresent()) {
-            LOG.info("Fixture excavation '{}' already present; skipping seed.", excId);
-            return Optional.empty();
+            if (analysisRunStore.loadLatestRun(excId).isPresent()) {
+                LOG.info("Fixture excavation '{}' already present with baseline run; skipping seed.", excId);
+                return Optional.empty();
+            }
+            LOG.warn("Fixture excavation '{}' present without baseline analysis run; repairing.", excId);
+            AnalysisRunResult repaired = excavationAnalysis.run(
+                    excId, "Baseline fixture seed repair", StnProtocol.DEFAULT);
+            LOG.info("Repaired fixture excavation '{}' with baseline run '{}'.", excId, repaired.run().id());
+            return Optional.of(repaired);
         }
         excavationStore.saveExcavation(snapshot);
         AnalysisRunResult run = excavationAnalysis.run(excId, "Baseline fixture seed", StnProtocol.DEFAULT);

@@ -5,6 +5,7 @@ import type {
   ConstraintType,
   FieldNoteRecord,
   LifecycleStage,
+  UseLifecycleMode,
 } from '../api/types';
 
 export type SampleEvidenceSource = 'LAB_REPORT' | 'CALIBRATED_ESTIMATE';
@@ -61,8 +62,13 @@ export function validateSampleFormDraft(
   draft: SampleFormDraft,
   contextId: string,
   fieldNotes: readonly FieldNoteRecord[],
+  useLifecycleMode: UseLifecycleMode = 'INTERVAL',
 ): SampleValidationResult {
   const errors: string[] = [];
+
+  if (useLifecycleMode === 'ABSENT' && draft.stage === 'USE') {
+    errors.push('Lifecycle stage USE is absent for this context; choose FORMATION or CLOSURE.');
+  }
 
   const labCode = draft.labCode.trim();
   const rawMeasurement = draft.rawMeasurement.trim();

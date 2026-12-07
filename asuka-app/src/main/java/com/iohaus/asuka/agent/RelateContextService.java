@@ -13,6 +13,7 @@ import com.iohaus.asuka.excavation.ImpliedBound;
 import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.InterpretationOutcome;
 import com.iohaus.asuka.excavation.RelationClaim;
+import com.iohaus.asuka.excavation.RelationType;
 import com.iohaus.asuka.store.AnalysisRunResult;
 import com.iohaus.asuka.store.AnalysisRunStore;
 import com.iohaus.asuka.store.ExcavationSnapshot;
@@ -98,7 +99,7 @@ public final class RelateContextService {
             }
             String fromCode = codeOf(ctxById, rel.fromContextId());
             String toCode = codeOf(ctxById, rel.toContextId());
-            if (rel.status() == ClaimStatus.ACCEPTED) {
+            if (emitsStnConstraint(rel, StnProtocol.DEFAULT)) {
                 constraining.add(new ContextBundles.EvidenceItem(
                         rel.id(),
                         "RelationClaim",
@@ -110,6 +111,10 @@ public final class RelateContextService {
                         rel.sourceQuote(),
                         rel.noteId().orElse("")));
                 rel.noteId().ifPresent(citedNoteIds::add);
+            } else if (rel.status() == ClaimStatus.ACCEPTED) {
+                uncertainties.add(rel.id() + " (ACCEPTED, non-constraining under default STN protocol): "
+                        + fromCode + " " + rel.relationType().name() + " " + toCode);
+                rel.noteId().ifPresent(citedNoteIds::add);
             } else {
                 uncertainties.add(rel.id() + " (" + rel.status().name() + "): "
                         + fromCode + " " + rel.relationType().name() + " " + toCode);
@@ -120,7 +125,8 @@ public final class RelateContextService {
             if (!assoc.contextId().equals(contextId)) {
                 continue;
             }
-            if (assoc.isActiveConstraint()) {
+            DatedSample sample = samplesById.get(assoc.sampleId());
+            if (emitsStnConstraint(assoc, sample)) {
                 constraining.add(new ContextBundles.EvidenceItem(
                         assoc.id(),
                         "AssociationClaim",
@@ -132,6 +138,11 @@ public final class RelateContextService {
                         assoc.associationRole().name() + " (" + assoc.constraintType().name() + ")",
                         assoc.sourceQuote(),
                         assoc.noteId().orElse("")));
+                assoc.noteId().ifPresent(citedNoteIds::add);
+                citedSampleIds.add(assoc.sampleId());
+            } else if (assoc.isActiveConstraint()) {
+                uncertainties.add(assoc.id() + " (ACCEPTED, non-constraining: sample " + assoc.sampleId()
+                        + " has no admissible conservative hull)");
                 assoc.noteId().ifPresent(citedNoteIds::add);
                 citedSampleIds.add(assoc.sampleId());
             } else {
@@ -225,9 +236,7 @@ public final class RelateContextService {
                 items.add(new ContextBundles.EvidenceItem(
                         rel.id(),
                         "RelationClaim",
-                        rel.status() == ClaimStatus.ACCEPTED
-                                ? ContextBundles.EpistemicLayer.ACCEPTED_ASSERTION
-                                : ContextBundles.EpistemicLayer.PROPOSED_ASSERTION,
+                        epistemicLayerFor(rel.status()),
                         rel.fromContextId() + " -[" + rel.relationType().name() + "]-> " + rel.toContextId(),
                         rel.status().name(),
                         rel.confidence().name(),
@@ -253,9 +262,7 @@ public final class RelateContextService {
                 items.add(new ContextBundles.EvidenceItem(
                         assoc.id(),
                         "AssociationClaim",
-                        assoc.status() == ClaimStatus.ACCEPTED
-                                ? ContextBundles.EpistemicLayer.ACCEPTED_ASSERTION
-                                : ContextBundles.EpistemicLayer.PROPOSED_ASSERTION,
+                        epistemicLayerFor(assoc.status()),
                         assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> " + assoc.contextId(),
                         assoc.status().name(),
                         assoc.confidence().name(),
@@ -305,6 +312,9 @@ public final class RelateContextService {
 
         Map<String, Set<String>> neighbors = new HashMap<>();
         for (RelationClaim rel : snapshot.relationClaims()) {
+            if (rel.status() != ClaimStatus.ACCEPTED) {
+                continue;
+            }
             neighbors.computeIfAbsent(rel.fromContextId(), k -> new LinkedHashSet<>()).add(rel.toContextId());
             neighbors.computeIfAbsent(rel.toContextId(), k -> new LinkedHashSet<>()).add(rel.fromContextId());
         }
@@ -331,6 +341,24 @@ public final class RelateContextService {
         }
 
         List<ContextBundles.EvidenceItem> items = new ArrayList<>();
+        for (String ctxId : visited) {
+            if (items.size() >= MAX_RELATED_ITEMS) {
+                break;
+            }
+            Context ctx = ctxById.get(ctxId);
+            if (ctx != null) {
+                items.add(new ContextBundles.EvidenceItem(
+                        ctx.id(),
+                        "Context",
+                        ContextBundles.EpistemicLayer.OBSERVATION,
+                        ctx.code() + " (hop " + depth.get(ctxId) + ")",
+                        ctx.useLifecycleMode().name(),
+                        ctx.trench(),
+                        ctx.code() + " [" + ctx.contextType() + "]: " + ctx.description(),
+                        "",
+                        ""));
+            }
+        }
         for (FieldNote note : snapshot.fieldNotes()) {
             if (visited.contains(note.contextId()) && items.size() < MAX_RELATED_ITEMS) {
                 items.add(new ContextBundles.EvidenceItem(
@@ -345,16 +373,46 @@ public final class RelateContextService {
                         note.id()));
             }
         }
+        Set<String> visitedFindIds = new LinkedHashSet<>();
+        for (Find find : snapshot.finds()) {
+            if (visited.contains(find.contextId()) && items.size() < MAX_RELATED_ITEMS) {
+                visitedFindIds.add(find.id());
+                items.add(new ContextBundles.EvidenceItem(
+                        find.id(),
+                        "Find",
+                        ContextBundles.EpistemicLayer.OBSERVATION,
+                        codeOf(ctxById, find.contextId()) + " -[:CONTAINS_FIND]-> " + find.code(),
+                        find.isDatable() ? "DATABLE" : "NON_DATABLE",
+                        find.material(),
+                        find.code() + " (" + find.material() + ")",
+                        find.notes(),
+                        ""));
+            }
+        }
+        for (DatedSample smp : snapshot.datedSamples()) {
+            if (visitedFindIds.contains(smp.findId()) && items.size() < MAX_RELATED_ITEMS) {
+                items.add(new ContextBundles.EvidenceItem(
+                        smp.id(),
+                        "DatedSample",
+                        ContextBundles.EpistemicLayer.LAB_RECORD,
+                        smp.findId() + " -[:HAS_SAMPLE]-> " + smp.id(),
+                        smp.isConservativeHull() ? "ADMISSIBLE" : "RECORD_ONLY",
+                        String.format("%.3f", smp.confidenceLevel()),
+                        smp.labCode().orElse(smp.calibrationMethod())
+                                + " [" + smp.hullEarliest() + ", " + smp.hullLatest() + "]",
+                        smp.rawMeasurement().orElse(""),
+                        ""));
+            }
+        }
         for (RelationClaim rel : snapshot.relationClaims()) {
-            if (visited.contains(rel.fromContextId())
+            if (rel.status() == ClaimStatus.ACCEPTED
+                    && visited.contains(rel.fromContextId())
                     && visited.contains(rel.toContextId())
                     && items.size() < MAX_RELATED_ITEMS) {
                 items.add(new ContextBundles.EvidenceItem(
                         rel.id(),
                         "RelationClaim",
-                        rel.status() == ClaimStatus.ACCEPTED
-                                ? ContextBundles.EpistemicLayer.ACCEPTED_ASSERTION
-                                : ContextBundles.EpistemicLayer.PROPOSED_ASSERTION,
+                        epistemicLayerFor(rel.status()),
                         codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
                                 + codeOf(ctxById, rel.toContextId()),
                         rel.status().name(),
@@ -362,6 +420,21 @@ public final class RelateContextService {
                         rel.relationType().name(),
                         rel.sourceQuote(),
                         rel.noteId().orElse("")));
+            }
+        }
+        for (AssociationClaim assoc : snapshot.associationClaims()) {
+            if (visited.contains(assoc.contextId()) && items.size() < MAX_RELATED_ITEMS) {
+                items.add(new ContextBundles.EvidenceItem(
+                        assoc.id(),
+                        "AssociationClaim",
+                        epistemicLayerFor(assoc.status()),
+                        assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> "
+                                + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
+                        assoc.status().name(),
+                        assoc.confidence().name(),
+                        assoc.associationRole().name(),
+                        assoc.sourceQuote(),
+                        assoc.noteId().orElse("")));
             }
         }
         return new ContextBundles.RelatedEvidenceBundle(excavationId, contextId, maxHops, List.copyOf(items));
@@ -467,7 +540,7 @@ public final class RelateContextService {
                 contested.add(new ContextBundles.EvidenceItem(
                         rel.id(),
                         "RelationClaim",
-                        ContextBundles.EpistemicLayer.PROPOSED_ASSERTION,
+                        epistemicLayerFor(rel.status()),
                         codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
                                 + codeOf(ctxById, rel.toContextId()),
                         rel.status().name(),
@@ -484,7 +557,7 @@ public final class RelateContextService {
                 detached.add(new ContextBundles.EvidenceItem(
                         assoc.id(),
                         "AssociationClaim",
-                        ContextBundles.EpistemicLayer.PROPOSED_ASSERTION,
+                        epistemicLayerFor(assoc.status()),
                         assoc.sampleId() + " -> " + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
                         assoc.status().name(),
                         assoc.confidence().name(),
@@ -587,6 +660,29 @@ public final class RelateContextService {
             map.put(s.id(), s);
         }
         return map;
+    }
+
+    private static boolean emitsStnConstraint(RelationClaim claim, StnProtocol protocol) {
+        if (claim.status() != ClaimStatus.ACCEPTED) {
+            return false;
+        }
+        if (claim.relationType() == RelationType.CORRELATES_WITH) {
+            return false;
+        }
+        return claim.relationType() != RelationType.ABUTS || protocol.abutsConstrains();
+    }
+
+    private static boolean emitsStnConstraint(AssociationClaim claim, DatedSample sample) {
+        return claim.isActiveConstraint() && sample != null && sample.isConservativeHull();
+    }
+
+    private static ContextBundles.EpistemicLayer epistemicLayerFor(ClaimStatus status) {
+        return switch (status) {
+            case ACCEPTED -> ContextBundles.EpistemicLayer.ACCEPTED_ASSERTION;
+            case PROPOSED -> ContextBundles.EpistemicLayer.PROPOSED_ASSERTION;
+            case DISPUTED -> ContextBundles.EpistemicLayer.DISPUTED_ASSERTION;
+            case REJECTED -> ContextBundles.EpistemicLayer.REJECTED_ASSERTION;
+        };
     }
 
     private static String codeOf(Map<String, Context> ctxById, String ctxId) {

@@ -47,7 +47,7 @@ class AsukaFixtureSeederIT {
             PhaserJsonImporter importer = new PhaserJsonImporter(jsonMapper);
 
             AsukaFixtureSeeder seeder = new AsukaFixtureSeeder(
-                    importer, excavationStore, analysis, null, fixture.toString(), false);
+                    importer, excavationStore, runStore, analysis, null, fixture.toString(), false);
 
             Optional<AnalysisRunResult> firstRun = seeder.seedIfAbsent(fixture);
             assertThat(firstRun).isPresent();
@@ -64,6 +64,38 @@ class AsukaFixtureSeederIT {
             assertThat(secondRun).isEmpty();
             assertThat(runStore.listRuns("exc-alder-ridge")).hasSize(1);
             assertThat(excavationStore.listExcavations()).hasSize(1);
+        }
+    }
+
+    @Test
+    void repairsBaselineAnalysisWhenExcavationExistsWithoutRun() {
+        Path storeDir = tempDir.resolve("repair-store");
+        Path fixture = Path.of("..", "fixtures", "alder-ridge", "excavation.json").normalize();
+        JsonMapper jsonMapper = JsonMapper.builder().build();
+
+        try (RelateStore relateStore = RelateStore.open(storeDir)) {
+            ExcavationStore excavationStore = new ExcavationStore(relateStore, jsonMapper);
+            AnalysisRunStore runStore = new AnalysisRunStore(relateStore, jsonMapper);
+            StnGraphBuilder graphBuilder = new StnGraphBuilder();
+            BellmanFordSolver solver = new BellmanFordSolver();
+            BoundsComputer boundsComputer = new BoundsComputer();
+            QuickXplainConflictFinder conflictFinder = new QuickXplainConflictFinder(solver);
+            InterpretationEvaluator evaluator = new InterpretationEvaluator(
+                    graphBuilder, solver, boundsComputer, conflictFinder);
+            NextInvestigationRanker ranker = new NextInvestigationRanker(evaluator);
+            ExcavationAnalysis analysis = new ExcavationAnalysis(
+                    excavationStore, runStore, graphBuilder, solver, boundsComputer, conflictFinder, evaluator, ranker);
+            PhaserJsonImporter importer = new PhaserJsonImporter(jsonMapper);
+
+            excavationStore.saveExcavation(importer.parseFile(fixture));
+            assertThat(runStore.listRuns("exc-alder-ridge")).isEmpty();
+
+            AsukaFixtureSeeder seeder = new AsukaFixtureSeeder(
+                    importer, excavationStore, runStore, analysis, null, fixture.toString(), false);
+            Optional<AnalysisRunResult> repaired = seeder.seedIfAbsent(fixture);
+            assertThat(repaired).isPresent();
+            assertThat(runStore.listRuns("exc-alder-ridge")).hasSize(1);
+            assertThat(seeder.seedIfAbsent(fixture)).isEmpty();
         }
     }
 }

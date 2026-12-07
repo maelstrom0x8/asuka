@@ -77,4 +77,24 @@ describe('sampleFormValidation', () => {
       expect(res.errors.some((e) => e.includes('verbatim substring'))).toBe(true);
     }
   });
+
+  it('rejects USE lifecycle stage when target context has ABSENT useLifecycleMode', () => {
+    const draft = {
+      ...createEmptySampleDraft(),
+      evidenceSource: 'LAB_REPORT' as const,
+      labCode: 'OxA-41209',
+      rawMeasurement: '905 +/- 18 BP',
+      calibrationMethod: 'OxCal 4.4',
+      confidenceLevel: '0.954',
+      intervals: [{ earliest: '1045', latest: '1180', probability: '0.954' }],
+      isConservativeHull: true,
+      stage: 'USE' as const,
+    };
+
+    const res = validateSampleFormDraft(draft, 'ctx-cut', NOTES, 'ABSENT');
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors.some((e) => e.includes('Lifecycle stage USE is absent'))).toBe(true);
+    }
+  });
 });
