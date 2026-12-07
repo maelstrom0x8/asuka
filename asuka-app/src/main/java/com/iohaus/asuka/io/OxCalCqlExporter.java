@@ -12,6 +12,7 @@ import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConstraintType;
 import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.DatedSample;
+import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
 import com.iohaus.asuka.store.ExcavationSnapshot;
@@ -24,7 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeSet;
@@ -107,6 +107,11 @@ public final class OxCalCqlExporter {
                         .computeIfAbsent(a.contextId(), k -> new ArrayList<>())
                         .add(a));
 
+        Set<String> contextsWithYoungerSuccessors = new HashSet<>();
+        for (PrecedenceEdge edge : reduced) {
+            contextsWithYoungerSuccessors.add(edge.fromContextId());
+        }
+
         List<Set<String>> components = weaklyConnectedComponents(contextById.keySet(), reduced);
         List<List<List<String>>> datedComponentPhases = new ArrayList<>();
 
@@ -122,7 +127,11 @@ public final class OxCalCqlExporter {
                 List<String> datedCtxs = new ArrayList<>();
                 List<String> commands = new ArrayList<>();
                 for (String ctxId : layer) {
-                    List<String> ctxCommands = formatContextCommands(ctxId, activeAssocsByContext, samplesById);
+                    List<String> ctxCommands = formatContextCommands(
+                            contextById.get(ctxId),
+                            activeAssocsByContext,
+                            samplesById,
+                            contextsWithYoungerSuccessors.contains(ctxId));
                     if (!ctxCommands.isEmpty()) {
                         datedCtxs.add(ctxId);
                         commands.addAll(ctxCommands);
@@ -183,18 +192,58 @@ public final class OxCalCqlExporter {
     }
 
     private static List<String> formatContextCommands(
-            String ctxId,
+            Context context,
             Map<String, List<AssociationClaim>> activeAssocsByContext,
-            Map<String, DatedSample> samplesById) {
-        List<String> commands = new ArrayList<>();
-        for (AssociationClaim assoc : activeAssocsByContext.getOrDefault(ctxId, List.of())) {
+            Map<String, DatedSample> samplesById,
+            boolean hasYoungerSuccessor) {
+        List<AssociationClaim> assocs = activeAssocsByContext.getOrDefault(context.id(), List.of());
+        if (assocs.isEmpty()) {
+            return List.of();
+        }
+
+        Map<LifecycleStage, List<String>> byStage = new LinkedHashMap<>();
+        for (LifecycleStage stage : LifecycleStage.values()) {
+            byStage.put(stage, new ArrayList<>());
+        }
+
+        for (AssociationClaim assoc : assocs) {
             DatedSample sample = samplesById.get(assoc.sampleId());
-            if (sample == null || !sample.isAdmissibleConstraint()) {
+            if (sample == null) {
+                throw new ExportException(
+                        "Active association " + assoc.id() + " references missing DatedSample " + assoc.sampleId());
+            }
+            if (!sample.isAdmissibleConstraint()) {
                 continue;
             }
-            formatConstraint(assoc, sample).ifPresent(commands::add);
+            if (assoc.stage() != LifecycleStage.FORMATION && hasYoungerSuccessor) {
+                throw new ExportException(
+                        "Cannot faithfully export " + assoc.stage() + " lifecycle-stage association " + assoc.id()
+                                + " on context " + context.id()
+                                + " because OxCal Sequence layers order FORMATION precedence only");
+            }
+            byStage.get(assoc.stage()).add(formatConstraint(assoc, sample));
         }
-        return commands;
+
+        boolean hasNonFormation = !byStage.get(LifecycleStage.USE).isEmpty()
+                || !byStage.get(LifecycleStage.CLOSURE).isEmpty();
+        if (!hasNonFormation) {
+            return List.copyOf(byStage.get(LifecycleStage.FORMATION));
+        }
+
+        StringBuilder seq = new StringBuilder();
+        seq.append("Sequence(\"").append(escape(context.code())).append(" lifecycle\") { ");
+        for (LifecycleStage stage : LifecycleStage.values()) {
+            List<String> stageCmds = byStage.get(stage);
+            if (!stageCmds.isEmpty()) {
+                seq.append("Phase(\"").append(stage.name()).append("\") { ");
+                for (String cmd : stageCmds) {
+                    seq.append(cmd).append(" ");
+                }
+                seq.append("}; ");
+            }
+        }
+        seq.append("};");
+        return List.of(seq.toString());
     }
 
     private static void assertFaithfulLayeredOrder(
@@ -272,7 +321,7 @@ public final class OxCalCqlExporter {
         return components;
     }
 
-    private static Optional<String> formatConstraint(AssociationClaim assoc, DatedSample sample) {
+    private static String formatConstraint(AssociationClaim assoc, DatedSample sample) {
         if (sample.supportsRawOxCalDate()) {
             Matcher matcher = RAW_BP_PATTERN.matcher(sample.rawMeasurement().get());
             if (matcher.matches()) {
@@ -281,22 +330,24 @@ public final class OxCalCqlExporter {
                 String err = matcher.group(2);
                 String rDate = "R_Date(\"" + labCode + "\", " + bp + ", " + err + ");";
                 if (assoc.constraintType() == ConstraintType.TPQ) {
-                    return Optional.of("After(\"" + labCode + "\") { " + rDate + " };");
+                    return "After(\"" + labCode + "\") { " + rDate + " };";
                 }
                 if (assoc.constraintType() == ConstraintType.TAQ) {
-                    return Optional.of("Before(\"" + labCode + "\") { " + rDate + " };");
+                    return "Before(\"" + labCode + "\") { " + rDate + " };";
                 }
-                return Optional.of(rDate);
+                return rDate;
             }
         }
 
         if (assoc.constraintType() == ConstraintType.TPQ) {
-            return Optional.of("After(\"" + escape(sample.id()) + "\", " + sample.hullEarliest() + ");");
+            return "After(\"" + escape(sample.id()) + "\", " + sample.hullEarliest() + ");";
         }
         if (assoc.constraintType() == ConstraintType.TAQ) {
-            return Optional.of("Before(\"" + escape(sample.id()) + "\", " + sample.hullLatest() + ");");
+            return "Before(\"" + escape(sample.id()) + "\", " + sample.hullLatest() + ");";
         }
-        return Optional.empty();
+        throw new ExportException(
+                "Cannot faithfully export active association " + assoc.id() + " (" + assoc.constraintType()
+                        + ") without a parseable raw laboratory radiocarbon measurement");
     }
 
     private static boolean isStrictPrecedence(RelationType type) {

@@ -229,5 +229,60 @@ class ImportersAndExporterTest {
         assertThatThrownBy(() -> exporter.export(inconsistent))
                 .isInstanceOf(ExportException.class)
                 .hasMessageContaining("inconsistent");
+
+        DatedSample calOnly = new DatedSample(
+                "smp-cal-contained", "f-c", Optional.empty(), Optional.empty(), Optional.empty(),
+                "TYPOLOGY", 1.0, List.of(new CalibratedInterval(1100, 1150, 1.0)), 1100, 1150, true);
+        AssociationClaim calContained = new AssociationClaim(
+                "a-cal-contained", "smp-cal-contained", "c", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "test");
+        ExcavationSnapshot lossyContained = new ExcavationSnapshot(
+                exc, List.of(c), List.of(), List.of(), List.of(calOnly),
+                List.of(), List.of(calContained), List.of());
+        assertThatThrownBy(() -> exporter.export(lossyContained))
+                .isInstanceOf(ExportException.class)
+                .hasMessageContaining("a-cal-contained");
+
+        AssociationClaim useOnLower = new AssociationClaim(
+                "a-use-lower", "smp-a", "a", LifecycleStage.USE,
+                AssociationRole.USE_PHASE_DEPOSIT, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "test");
+        ExcavationSnapshot stageUnderSuccessor = new ExcavationSnapshot(
+                exc, List.of(a, b), List.of(), List.of(), List.of(smpA, smpB),
+                List.of(bAboveA), List.of(useOnLower, assocB), List.of());
+        assertThatThrownBy(() -> exporter.export(stageUnderSuccessor))
+                .isInstanceOf(ExportException.class)
+                .hasMessageContaining("a-use-lower");
+
+        AssociationClaim closureOnTerminal = new AssociationClaim(
+                "a-close-term", "smp-b", "b", LifecycleStage.CLOSURE,
+                AssociationRole.SEALING_HORIZON, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "test");
+        ExcavationSnapshot terminalLifecycle = new ExcavationSnapshot(
+                exc, List.of(a, b), List.of(), List.of(), List.of(smpA, smpB),
+                List.of(bAboveA), List.of(assocA, closureOnTerminal), List.of());
+        String lifecycleCql = exporter.export(terminalLifecycle);
+        assertThat(lifecycleCql).contains("Sequence(\"C-B lifecycle\")");
+        assertThat(lifecycleCql).contains("Phase(\"CLOSURE\")");
+    }
+
+    @Test
+    void phaserImporterRejectsContextCountExceedingAnalyticalCapacityBeforePersistence() {
+        PhaserJsonImporter importer = new PhaserJsonImporter(jsonMapper);
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"excavation\":{\"id\":\"exc-big\",\"name\":\"Big Site\"},\"contexts\":[");
+        for (int i = 0; i < 1001; i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append("{\"id\":\"c").append(i).append("\",\"code\":\"C-").append(i)
+                    .append("\",\"trench\":\"T1\",\"contextType\":\"DEPOSIT\"}");
+        }
+        sb.append("]}");
+        byte[] payload = sb.toString().getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> importer.parseBytes(payload))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("analytical limit");
     }
 }

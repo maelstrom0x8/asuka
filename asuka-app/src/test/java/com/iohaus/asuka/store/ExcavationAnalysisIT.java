@@ -27,6 +27,7 @@ import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -128,7 +129,7 @@ class ExcavationAnalysisIT {
                     ClaimStatus.ACCEPTED,
                     ConfidenceLevel.HIGH,
                     Optional.of("note-04"),
-                    "in situ charred grain",
+                    "Charred grain S-09 in situ",
                     "E. Lindholm");
             excavationStore.addDatedSample("exc-alder-ridge", datedS09, assocS09);
 
@@ -156,7 +157,119 @@ class ExcavationAnalysisIT {
             assertThat(reloaded.interpretationOutcomes()).hasSize(2);
 
             assertThat(run2.conflictSet().orElseThrow().witnessCycle()).isNotEmpty();
+
+            ExcavationSnapshot run1Snapshot = runStore.loadRunInputSnapshot(run1.run().id()).orElseThrow();
+            assertThat(run1Snapshot.datedSamples()).hasSize(3);
+            assertThat(run1Snapshot.associationClaims())
+                    .filteredOn(a -> a.id().equals("assoc-04"))
+                    .singleElement()
+                    .extracting(AssociationClaim::status)
+                    .isEqualTo(ClaimStatus.PROPOSED);
         }
+    }
+
+    @Test
+    void isolatesOverlappingLocalIdsAcrossExcavationsRejectsDuplicateImportsAndEnforcesProvenance() {
+        Path storeDir = tempDir.resolve("isolation-store");
+        JsonMapper jsonMapper = JsonMapper.builder().build();
+
+        try (RelateStore relateStore = RelateStore.open(storeDir)) {
+            ExcavationStore store = new ExcavationStore(relateStore, jsonMapper);
+            AnalysisRunStore runStore = new AnalysisRunStore(relateStore, jsonMapper);
+            StnGraphBuilder graphBuilder = new StnGraphBuilder();
+            BellmanFordSolver solver = new BellmanFordSolver();
+            BoundsComputer boundsComputer = new BoundsComputer();
+            QuickXplainConflictFinder conflictFinder = new QuickXplainConflictFinder(solver);
+            InterpretationEvaluator evaluator = new InterpretationEvaluator(
+                    graphBuilder, solver, boundsComputer, conflictFinder);
+            NextInvestigationRanker ranker = new NextInvestigationRanker(evaluator);
+            ExcavationAnalysis analysis = new ExcavationAnalysis(
+                    store, runStore, graphBuilder, solver, boundsComputer, conflictFinder, evaluator, ranker);
+
+            ExcavationSnapshot siteA = overlappingSnapshot("exc-site-a", "Site A", "note A text");
+            ExcavationSnapshot siteB = overlappingSnapshot("exc-site-b", "Site B", "note B text");
+            store.saveExcavation(siteA);
+            store.saveExcavation(siteB);
+
+            assertThatThrownBy(() -> store.saveExcavation(siteA))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("already exists");
+
+            RelationClaim extraInB = new RelationClaim(
+                    "rel-extra-b",
+                    "ctx-102",
+                    "ctx-101",
+                    RelationType.SEALS,
+                    ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH,
+                    Optional.of("note-01"),
+                    "note B text",
+                    "E");
+            store.addRelationClaim("exc-site-b", extraInB);
+
+            ExcavationSnapshot loadedA = store.loadExcavation("exc-site-a").orElseThrow();
+            ExcavationSnapshot loadedB = store.loadExcavation("exc-site-b").orElseThrow();
+            assertThat(loadedA.relationClaims()).hasSize(1);
+            assertThat(loadedB.relationClaims()).hasSize(2);
+            assertThat(loadedA.fieldNotes()).singleElement().extracting(FieldNote::text).isEqualTo("note A text");
+            assertThat(loadedB.fieldNotes()).singleElement().extracting(FieldNote::text).isEqualTo("note B text");
+
+            AnalysisRunResult runA = analysis.run("exc-site-a", "Baseline A", StnProtocol.DEFAULT);
+            AnalysisRunResult runB = analysis.run("exc-site-b", "Baseline B", StnProtocol.DEFAULT);
+            assertThat(runA.run().isFeasible()).isTrue();
+            assertThat(runB.run().isFeasible()).isTrue();
+
+            RelationClaim missingNote = new RelationClaim(
+                    "rel-no-note", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH, Optional.empty(), "", "E");
+            assertThatThrownBy(() -> store.addRelationClaim("exc-site-a", missingNote))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("supporting FieldNote");
+
+            RelationClaim fabricatedQuote = new RelationClaim(
+                    "rel-bad-quote", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH, Optional.of("note-01"), "fabricated observation", "E");
+            assertThatThrownBy(() -> store.addRelationClaim("exc-site-a", fabricatedQuote))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("verbatim substring");
+
+            DatedSample calOnlySample = new DatedSample(
+                    "smp-cal-only", "find-01", Optional.empty(), Optional.empty(), Optional.empty(),
+                    "TYPOLOGY", 1.0, List.of(new CalibratedInterval(1100, 1200, 1.0)), 1100, 1200, true);
+            AssociationClaim unbackedAssoc = new AssociationClaim(
+                    "assoc-unbacked", "smp-cal-only", "ctx-101", LifecycleStage.FORMATION,
+                    AssociationRole.PRIMARY_DEPOSITION, ConstraintType.TPQ, ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH, Optional.empty(), "", "E");
+            assertThatThrownBy(() -> store.addDatedSample("exc-site-a", calOnlySample, unbackedAssoc))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("laboratory measurement");
+
+            QueryResult bounded = relateStore.executeReadOnlyCypher("MATCH (c:Context) RETURN c.id", Map.of(), 2);
+            assertThat(bounded.rows()).hasSize(2);
+            assertThat(bounded.truncated()).isTrue();
+        }
+    }
+
+    private static ExcavationSnapshot overlappingSnapshot(String excId, String name, String noteText) {
+        return new ExcavationSnapshot(
+                new ExcavationRecord(excId, name, excId.toUpperCase(), "PHASER_JSON", "CC0-1.0"),
+                List.of(
+                        new Context("ctx-101", "C-101", "T1", "DEPOSIT", "lower"),
+                        new Context("ctx-102", "C-102", "T1", "DEPOSIT", "upper")),
+                List.of(new FieldNote("note-01", "ctx-101", "E", "2026-06-15T10:00:00Z", noteText)),
+                List.of(new Find("find-01", "ctx-101", "F-01", "CHARCOAL", true, "twig")),
+                List.of(new DatedSample(
+                        "smp-01", "find-01", Optional.of("OxA-1"), Optional.of("900 +/- 20 BP"),
+                        Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                        List.of(new CalibratedInterval(1050, 1180, 0.954)), 1050, 1180, true)),
+                List.of(new RelationClaim(
+                        "rel-01", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.ACCEPTED,
+                        ConfidenceLevel.HIGH, Optional.of("note-01"), noteText, "E")),
+                List.of(new AssociationClaim(
+                        "assoc-01", "smp-01", "ctx-101", LifecycleStage.FORMATION,
+                        AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                        ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-01"), noteText, "E")),
+                List.of());
     }
 
     @Test

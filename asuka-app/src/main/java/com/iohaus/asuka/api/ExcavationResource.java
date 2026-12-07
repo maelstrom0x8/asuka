@@ -208,7 +208,7 @@ public final class ExcavationResource {
         ClaimStatus status = ClaimStatus.valueOf(request.status().trim());
         String excavationId = excavationStore.findExcavationIdByRelationClaim(id)
                 .orElseThrow(() -> new StoreException("RelationClaim not found: " + id));
-        excavationStore.updateRelationClaimStatus(id, status);
+        excavationStore.updateRelationClaimStatus(excavationId, id, status);
         return excavationAnalysis.run(excavationId, "Update relation " + id + " -> " + status, StnProtocol.DEFAULT);
     }
 
@@ -223,7 +223,7 @@ public final class ExcavationResource {
         AssociationRole role = AssociationRole.valueOf(request.associationRole().trim());
         String excavationId = excavationStore.findExcavationIdByAssociationClaim(id)
                 .orElseThrow(() -> new StoreException("AssociationClaim not found: " + id));
-        excavationStore.updateAssociationClaim(id, status, role);
+        excavationStore.updateAssociationClaim(excavationId, id, status, role);
         return excavationAnalysis.run(
                 excavationId, "Update association " + id + " -> " + status + "/" + role, StnProtocol.DEFAULT);
     }

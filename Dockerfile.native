@@ -13,6 +13,7 @@ RUN apt-get update \
 COPY native-bin/linux-${TARGETARCH}/asuka /usr/local/bin/asuka
 RUN chmod 0755 /usr/local/bin/asuka
 
+ENV SERVER_ADDRESS=0.0.0.0
 ENV PORT=8080
 ENV ASUKA_STORE_PATH=/data/excavation-store
 ENV HOME=/tmp

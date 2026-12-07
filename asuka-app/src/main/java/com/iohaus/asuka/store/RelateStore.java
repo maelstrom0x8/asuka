@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class RelateStore implements AutoCloseable {
@@ -20,6 +21,8 @@ public final class RelateStore implements AutoCloseable {
 
     private static final Pattern MUTATING_CLAUSE = Pattern.compile(
             "(?i)\\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|LOAD\\s+CSV|CALL)\\b");
+    private static final Pattern UNION_CLAUSE = Pattern.compile("(?i)\\bUNION\\b");
+    private static final Pattern TRAILING_LIMIT = Pattern.compile("(?is)(.*?)\\bLIMIT\\s+(\\d+)\\s*$");
 
     private final Path storePath;
     private final Database database;
@@ -112,12 +115,13 @@ public final class RelateStore implements AutoCloseable {
         }
         ensureOpen();
         int effectiveLimit = Math.min(requestedLimit, maxReadRows);
+        String boundedCypher = applyDatabaseRowLimit(cypher, effectiveLimit);
 
         try (Database.Connection conn = database.connect()) {
             conn.setStatementTimeout(statementTimeout);
             conn.begin();
             try {
-                Database.Result result = conn.query(cypher, params);
+                Database.Result result = conn.query(boundedCypher, params);
                 if (result.getQueryType() != QueryType.READ) {
                     throw new ReadOnlyViolationException(
                             "Expected READ query type, got " + result.getQueryType());
@@ -132,6 +136,27 @@ public final class RelateStore implements AutoCloseable {
         } catch (RelateException e) {
             throw new StoreException("Read-only Cypher execution failed: " + e.getMessage(), e);
         }
+    }
+
+    static String applyDatabaseRowLimit(String cypher, int effectiveLimit) {
+        String trimmed = cypher.trim();
+        while (trimmed.endsWith(";")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+        }
+        int dbLimit = effectiveLimit + 1;
+        Matcher limitMatcher = TRAILING_LIMIT.matcher(trimmed);
+        if (limitMatcher.matches()) {
+            long requested = Long.parseLong(limitMatcher.group(2));
+            if (requested <= effectiveLimit) {
+                return trimmed;
+            }
+            return limitMatcher.group(1).trim() + " LIMIT " + dbLimit;
+        }
+        if (UNION_CLAUSE.matcher(trimmed).find()) {
+            throw new IllegalArgumentException(
+                    "Read-only UNION queries are not permitted without bounded subqueries");
+        }
+        return trimmed + " LIMIT " + dbLimit;
     }
 
     public void checkpoint() {

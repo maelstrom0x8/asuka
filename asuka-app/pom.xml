@@ -82,6 +82,9 @@
     <profiles>
         <profile>
             <id>native</id>
+            <properties>
+                <native.build.xmx>-J-Xmx6g</native.build.xmx>
+            </properties>
             <build>
                 <plugins>
                     <plugin>
@@ -110,6 +113,9 @@
                             <mainClass>com.iohaus.asuka.Application</mainClass>
                             <buildArgs>
                                 <buildArg>--no-fallback</buildArg>
+                                <buildArg>-O1</buildArg>
+                                <buildArg>--parallelism=2</buildArg>
+                                <buildArg>${native.build.xmx}</buildArg>
                             </buildArgs>
                         </configuration>
                         <executions>

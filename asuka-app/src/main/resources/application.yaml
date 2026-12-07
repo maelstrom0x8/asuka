@@ -12,6 +12,7 @@ spring:
       base-url: ${OPENAI_BASE_URL:https://api.openai.com}
 
 server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
   port: ${PORT:8080}
 
 asuka:

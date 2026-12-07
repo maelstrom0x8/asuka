@@ -41,6 +41,9 @@ public final class ExcavationStore {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
         relateStore.writeTransaction(conn -> {
             ExcavationRecord exc = snapshot.excavation();
+            String excId = exc.id();
+            assertExcavationDoesNotExist(conn, excId);
+
             conn.query(
                     """
                     CREATE (:Excavation {
@@ -49,52 +52,29 @@ public final class ExcavationStore {
                     })
                     """,
                     Map.of(
-                            "id", exc.id(),
+                            "id", excId,
                             "name", exc.name(),
                             "siteCode", exc.siteCode(),
                             "sourceFormat", exc.sourceFormat(),
                             "license", exc.license()));
 
             for (Context ctx : snapshot.contexts()) {
-                conn.query(
-                        """
-                        MATCH (e:Excavation {id: $excId})
-                        CREATE (c:Context {
-                            id: $id, code: $code, trench: $trench,
-                            contextType: $contextType, description: $description
-                        })
-                        CREATE (e)-[:HAS_CONTEXT]->(c)
-                        """,
-                        Map.of(
-                                "excId", exc.id(),
-                                "id", ctx.id(),
-                                "code", ctx.code(),
-                                "trench", ctx.trench(),
-                                "contextType", ctx.contextType(),
-                                "description", ctx.description()));
-
-                for (LifecycleStage stage : LifecycleStage.values()) {
-                    conn.query(
-                            """
-                            MATCH (c:Context {id: $contextId})
-                            CREATE (ev:LifecycleEvent {id: $eventId, contextId: $contextId, stage: $stage})
-                            CREATE (c)-[:HAS_EVENT]->(ev)
-                            """,
-                            Map.of(
-                                    "contextId", ctx.id(),
-                                    "eventId", eventId(ctx.id(), stage),
-                                    "stage", stage.name()));
-                }
+                insertContextAndEvents(conn, excId, ctx);
             }
 
             for (FieldNote note : snapshot.fieldNotes()) {
+                assertContextInExcavation(conn, excId, note.contextId());
                 conn.query(
                         """
-                        MATCH (c:Context {id: $contextId})
-                        CREATE (n:FieldNote {id: $id, author: $author, recordedAt: $recordedAt, text: $text})
+                        MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
+                        CREATE (n:FieldNote {
+                            id: $id, excavationId: $excId, author: $author,
+                            recordedAt: $recordedAt, text: $text
+                        })
                         CREATE (c)-[:HAS_NOTE]->(n)
                         """,
                         Map.of(
+                                "excId", excId,
                                 "contextId", note.contextId(),
                                 "id", note.id(),
                                 "author", note.author(),
@@ -103,16 +83,18 @@ public final class ExcavationStore {
             }
 
             for (Find find : snapshot.finds()) {
+                assertContextInExcavation(conn, excId, find.contextId());
                 conn.query(
                         """
-                        MATCH (c:Context {id: $contextId})
+                        MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
                         CREATE (f:Find {
-                            id: $id, code: $code, material: $material,
+                            id: $id, excavationId: $excId, code: $code, material: $material,
                             isDatable: $isDatable, notes: $notes
                         })
                         CREATE (c)-[:CONTAINS_FIND]->(f)
                         """,
                         Map.of(
+                                "excId", excId,
                                 "contextId", find.contextId(),
                                 "id", find.id(),
                                 "code", find.code(),
@@ -122,15 +104,26 @@ public final class ExcavationStore {
             }
 
             for (DatedSample sample : snapshot.datedSamples()) {
-                insertDatedSample(conn, sample);
+                assertFindInExcavation(conn, excId, sample.findId());
+                insertDatedSample(conn, excId, sample);
             }
 
             for (RelationClaim claim : snapshot.relationClaims()) {
-                insertRelationClaim(conn, claim);
+                assertContextInExcavation(conn, excId, claim.fromContextId());
+                assertContextInExcavation(conn, excId, claim.toContextId());
+                if (claim.noteId().isPresent()) {
+                    assertNoteInExcavation(conn, excId, claim.noteId().get());
+                }
+                insertRelationClaim(conn, excId, claim);
             }
 
             for (AssociationClaim claim : snapshot.associationClaims()) {
-                insertAssociationClaim(conn, claim);
+                assertSampleInExcavation(conn, excId, claim.sampleId());
+                assertContextInExcavation(conn, excId, claim.contextId());
+                if (claim.noteId().isPresent()) {
+                    assertNoteInExcavation(conn, excId, claim.noteId().get());
+                }
+                insertAssociationClaim(conn, excId, claim);
             }
 
             for (Interpretation interp : snapshot.interpretations()) {
@@ -138,12 +131,13 @@ public final class ExcavationStore {
                         """
                         MATCH (e:Excavation {id: $excId})
                         CREATE (i:Interpretation {
-                            id: $id, name: $name, summary: $summary, hypothesisGroup: $hypothesisGroup
+                            id: $id, excavationId: $excId, name: $name,
+                            summary: $summary, hypothesisGroup: $hypothesisGroup
                         })
                         CREATE (e)-[:HAS_INTERPRETATION]->(i)
                         """,
                         Map.of(
-                                "excId", exc.id(),
+                                "excId", excId,
                                 "id", interp.id(),
                                 "name", interp.name(),
                                 "summary", interp.summary(),
@@ -152,19 +146,21 @@ public final class ExcavationStore {
                 for (String relId : interp.assumedRelationIds()) {
                     conn.query(
                             """
-                            MATCH (i:Interpretation {id: $interpId}), (r:RelationClaim {id: $relId})
+                            MATCH (i:Interpretation {id: $interpId, excavationId: $excId}),
+                                  (r:RelationClaim {id: $relId, excavationId: $excId})
                             CREATE (i)-[:ASSUMES_RELATION]->(r)
                             """,
-                            Map.of("interpId", interp.id(), "relId", relId));
+                            Map.of("excId", excId, "interpId", interp.id(), "relId", relId));
                 }
 
                 for (String assocId : interp.assumedAssociationIds()) {
                     conn.query(
                             """
-                            MATCH (i:Interpretation {id: $interpId}), (a:AssociationClaim {id: $assocId})
+                            MATCH (i:Interpretation {id: $interpId, excavationId: $excId}),
+                                  (a:AssociationClaim {id: $assocId, excavationId: $excId})
                             CREATE (i)-[:ASSUMES_ASSOCIATION]->(a)
                             """,
-                            Map.of("interpId", interp.id(), "assocId", assocId));
+                            Map.of("excId", excId, "interpId", interp.id(), "assocId", assocId));
                 }
             }
             return null;
@@ -174,6 +170,7 @@ public final class ExcavationStore {
     public void createExcavation(ExcavationRecord record) {
         Objects.requireNonNull(record, "record must not be null");
         relateStore.writeTransaction(conn -> {
+            assertExcavationDoesNotExist(conn, record.id());
             conn.query(
                     """
                     CREATE (:Excavation {
@@ -196,34 +193,7 @@ public final class ExcavationStore {
         Objects.requireNonNull(ctx, "ctx must not be null");
         relateStore.writeTransaction(conn -> {
             assertExcavationExists(conn, excavationId);
-            conn.query(
-                    """
-                    MATCH (e:Excavation {id: $excId})
-                    CREATE (c:Context {
-                        id: $id, code: $code, trench: $trench,
-                        contextType: $contextType, description: $description
-                    })
-                    CREATE (e)-[:HAS_CONTEXT]->(c)
-                    """,
-                    Map.of(
-                            "excId", excavationId,
-                            "id", ctx.id(),
-                            "code", ctx.code(),
-                            "trench", ctx.trench(),
-                            "contextType", ctx.contextType(),
-                            "description", ctx.description()));
-            for (LifecycleStage stage : LifecycleStage.values()) {
-                conn.query(
-                        """
-                        MATCH (c:Context {id: $contextId})
-                        CREATE (ev:LifecycleEvent {id: $eventId, contextId: $contextId, stage: $stage})
-                        CREATE (c)-[:HAS_EVENT]->(ev)
-                        """,
-                        Map.of(
-                                "contextId", ctx.id(),
-                                "eventId", eventId(ctx.id(), stage),
-                                "stage", stage.name()));
-            }
+            insertContextAndEvents(conn, excavationId, ctx);
             return null;
         });
     }
@@ -234,10 +204,19 @@ public final class ExcavationStore {
         relateStore.writeTransaction(conn -> {
             assertContextInExcavation(conn, excavationId, claim.fromContextId());
             assertContextInExcavation(conn, excavationId, claim.toContextId());
-            if (claim.noteId().isPresent()) {
+            if (claim.status() == ClaimStatus.ACCEPTED) {
+                if (claim.noteId().isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Accepted relation claim requires a supporting FieldNote id");
+                }
+                assertNoteContainsQuote(conn, excavationId, claim.noteId().get(), claim.sourceQuote());
+            } else if (claim.noteId().isPresent()) {
                 assertNoteInExcavation(conn, excavationId, claim.noteId().get());
+                if (!claim.sourceQuote().isBlank()) {
+                    assertNoteContainsQuote(conn, excavationId, claim.noteId().get(), claim.sourceQuote());
+                }
             }
-            insertRelationClaim(conn, claim);
+            insertRelationClaim(conn, excavationId, claim);
             return null;
         });
     }
@@ -249,11 +228,15 @@ public final class ExcavationStore {
             assertContextInExcavation(conn, excavationId, note.contextId());
             conn.query(
                     """
-                    MATCH (c:Context {id: $contextId})
-                    CREATE (n:FieldNote {id: $id, author: $author, recordedAt: $recordedAt, text: $text})
+                    MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
+                    CREATE (n:FieldNote {
+                        id: $id, excavationId: $excId, author: $author,
+                        recordedAt: $recordedAt, text: $text
+                    })
                     CREATE (c)-[:HAS_NOTE]->(n)
                     """,
                     Map.of(
+                            "excId", excavationId,
                             "contextId", note.contextId(),
                             "id", note.id(),
                             "author", note.author(),
@@ -289,12 +272,10 @@ public final class ExcavationStore {
             Database.Result res = conn.query(
                     """
                     MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)<-[:FROM_CONTEXT]-(r:RelationClaim {id: $id})
-                    RETURN e.id LIMIT 1
+                    RETURN DISTINCT e.id LIMIT 2
                     """,
                     Map.of("id", claimId));
-            return res.rows().isEmpty()
-                    ? Optional.empty()
-                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+            return resolveUniqueExcavationId(res, "RelationClaim", claimId);
         });
     }
 
@@ -303,12 +284,10 @@ public final class ExcavationStore {
             Database.Result res = conn.query(
                     """
                     MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)-[:HAS_EVENT]->(:LifecycleEvent)<-[:CONSTRAINS_EVENT]-(a:AssociationClaim {id: $id})
-                    RETURN e.id LIMIT 1
+                    RETURN DISTINCT e.id LIMIT 2
                     """,
                     Map.of("id", claimId));
-            return res.rows().isEmpty()
-                    ? Optional.empty()
-                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+            return resolveUniqueExcavationId(res, "AssociationClaim", claimId);
         });
     }
 
@@ -317,12 +296,10 @@ public final class ExcavationStore {
             Database.Result res = conn.query(
                     """
                     MATCH (e:Excavation)-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $id})
-                    RETURN e.id LIMIT 1
+                    RETURN DISTINCT e.id LIMIT 2
                     """,
                     Map.of("id", findId));
-            return res.rows().isEmpty()
-                    ? Optional.empty()
-                    : Optional.of(asString(res.rows().getFirst().getFirst()));
+            return resolveUniqueExcavationId(res, "Find", findId);
         });
     }
 
@@ -338,8 +315,8 @@ public final class ExcavationStore {
         relateStore.writeTransaction(conn -> {
             assertContextInExcavation(conn, excavationId, claim.fromContextId());
             assertContextInExcavation(conn, excavationId, claim.toContextId());
-            assertNoteInExcavation(conn, excavationId, claim.noteId().get());
-            insertRelationClaim(conn, claim);
+            assertNoteContainsQuote(conn, excavationId, claim.noteId().get(), claim.sourceQuote());
+            insertRelationClaim(conn, excavationId, claim);
             return null;
         });
     }
@@ -387,6 +364,15 @@ public final class ExcavationStore {
     }
 
     public void updateRelationClaimStatus(String claimId, ClaimStatus newStatus) {
+        String excavationId = findExcavationIdByRelationClaim(claimId)
+                .orElseThrow(() -> new StoreException("RelationClaim not found: " + claimId));
+        updateRelationClaimStatus(excavationId, claimId, newStatus);
+    }
+
+    public void updateRelationClaimStatus(String excavationId, String claimId, ClaimStatus newStatus) {
+        if (excavationId == null || excavationId.isBlank()) {
+            throw new IllegalArgumentException("excavationId must not be blank");
+        }
         if (claimId == null || claimId.isBlank()) {
             throw new IllegalArgumentException("claimId must not be blank");
         }
@@ -394,11 +380,11 @@ public final class ExcavationStore {
         relateStore.writeTransaction(conn -> {
             Database.Result res = conn.query(
                     """
-                    MATCH (r:RelationClaim {id: $id})
+                    MATCH (r:RelationClaim {id: $id, excavationId: $excId})
                     SET r.status = $status
                     RETURN r.id
                     """,
-                    Map.of("id", claimId, "status", newStatus.name()));
+                    Map.of("excId", excavationId, "id", claimId, "status", newStatus.name()));
             if (res.rows().isEmpty()) {
                 throw new StoreException("RelationClaim not found: " + claimId);
             }
@@ -407,6 +393,19 @@ public final class ExcavationStore {
     }
 
     public void updateAssociationClaim(String claimId, ClaimStatus newStatus, AssociationRole newRole) {
+        String excavationId = findExcavationIdByAssociationClaim(claimId)
+                .orElseThrow(() -> new StoreException("AssociationClaim not found: " + claimId));
+        updateAssociationClaim(excavationId, claimId, newStatus, newRole);
+    }
+
+    public void updateAssociationClaim(
+            String excavationId,
+            String claimId,
+            ClaimStatus newStatus,
+            AssociationRole newRole) {
+        if (excavationId == null || excavationId.isBlank()) {
+            throw new IllegalArgumentException("excavationId must not be blank");
+        }
         if (claimId == null || claimId.isBlank()) {
             throw new IllegalArgumentException("claimId must not be blank");
         }
@@ -415,11 +414,11 @@ public final class ExcavationStore {
         relateStore.writeTransaction(conn -> {
             Database.Result res = conn.query(
                     """
-                    MATCH (a:AssociationClaim {id: $id})
+                    MATCH (a:AssociationClaim {id: $id, excavationId: $excId})
                     SET a.status = $status, a.associationRole = $role
                     RETURN a.id
                     """,
-                    Map.of("id", claimId, "status", newStatus.name(), "role", newRole.name()));
+                    Map.of("excId", excavationId, "id", claimId, "status", newStatus.name(), "role", newRole.name()));
             if (res.rows().isEmpty()) {
                 throw new StoreException("AssociationClaim not found: " + claimId);
             }
@@ -438,60 +437,19 @@ public final class ExcavationStore {
             assertFindInExcavation(conn, excavationId, sample.findId());
             assertContextInExcavation(conn, excavationId, associationClaim.contextId());
             if (associationClaim.noteId().isPresent()) {
-                assertNoteInExcavation(conn, excavationId, associationClaim.noteId().get());
+                assertNoteContainsQuote(
+                        conn,
+                        excavationId,
+                        associationClaim.noteId().get(),
+                        associationClaim.sourceQuote());
+            } else if (associationClaim.status() == ClaimStatus.ACCEPTED && !sample.supportsRawOxCalDate()) {
+                throw new IllegalArgumentException(
+                        "Accepted sample association requires either a laboratory measurement (labCode + rawMeasurement) or a cited FieldNote with verbatim quote");
             }
-            insertDatedSample(conn, sample);
-            insertAssociationClaim(conn, associationClaim);
+            insertDatedSample(conn, excavationId, sample);
+            insertAssociationClaim(conn, excavationId, associationClaim);
             return null;
         });
-    }
-
-    private static void assertExcavationExists(Database.Connection conn, String excavationId) {
-        Database.Result res = conn.query(
-                "MATCH (e:Excavation {id: $excId}) RETURN e.id LIMIT 1",
-                Map.of("excId", excavationId));
-        if (res.rows().isEmpty()) {
-            throw new StoreException("Excavation not found: " + excavationId);
-        }
-    }
-
-    private static void assertContextInExcavation(Database.Connection conn, String excavationId, String contextId) {
-        Database.Result res = conn.query(
-                """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId})
-                RETURN c.id LIMIT 1
-                """,
-                Map.of("excId", excavationId, "contextId", contextId));
-        if (res.rows().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Context " + contextId + " does not belong to excavation " + excavationId);
-        }
-    }
-
-    private static void assertFindInExcavation(Database.Connection conn, String excavationId, String findId) {
-        Database.Result res = conn.query(
-                """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $findId})
-                RETURN f.id LIMIT 1
-                """,
-                Map.of("excId", excavationId, "findId", findId));
-        if (res.rows().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Find " + findId + " does not belong to excavation " + excavationId);
-        }
-    }
-
-    private static void assertNoteInExcavation(Database.Connection conn, String excavationId, String noteId) {
-        Database.Result res = conn.query(
-                """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:HAS_NOTE]->(n:FieldNote {id: $noteId})
-                RETURN n.id LIMIT 1
-                """,
-                Map.of("excId", excavationId, "noteId", noteId));
-        if (res.rows().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "FieldNote " + noteId + " does not belong to excavation " + excavationId);
-        }
     }
 
     public List<ConflictNoteHit> findConflictNeighborhoodNotes(String conflictSetId) {
@@ -525,12 +483,47 @@ public final class ExcavationStore {
         return relateStore.executeReadOnlyCypher(cypher, params, rowLimit);
     }
 
-    public static String eventId(String contextId, LifecycleStage stage) {
-        return contextId + "::" + stage.name();
+    public static String eventId(String excavationId, String contextId, LifecycleStage stage) {
+        return excavationId + "::" + contextId + "::" + stage.name();
     }
 
-    private void insertDatedSample(Database.Connection conn, DatedSample sample) {
+    private void insertContextAndEvents(Database.Connection conn, String excavationId, Context ctx) {
+        conn.query(
+                """
+                MATCH (e:Excavation {id: $excId})
+                CREATE (c:Context {
+                    id: $id, excavationId: $excId, code: $code, trench: $trench,
+                    contextType: $contextType, description: $description
+                })
+                CREATE (e)-[:HAS_CONTEXT]->(c)
+                """,
+                Map.of(
+                        "excId", excavationId,
+                        "id", ctx.id(),
+                        "code", ctx.code(),
+                        "trench", ctx.trench(),
+                        "contextType", ctx.contextType(),
+                        "description", ctx.description()));
+        for (LifecycleStage stage : LifecycleStage.values()) {
+            conn.query(
+                    """
+                    MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
+                    CREATE (ev:LifecycleEvent {
+                        id: $eventId, excavationId: $excId, contextId: $contextId, stage: $stage
+                    })
+                    CREATE (c)-[:HAS_EVENT]->(ev)
+                    """,
+                    Map.of(
+                            "excId", excavationId,
+                            "contextId", ctx.id(),
+                            "eventId", eventId(excavationId, ctx.id(), stage),
+                            "stage", stage.name()));
+        }
+    }
+
+    private void insertDatedSample(Database.Connection conn, String excavationId, DatedSample sample) {
         Map<String, Object> params = new LinkedHashMap<>();
+        params.put("excId", excavationId);
         params.put("findId", sample.findId());
         params.put("id", sample.id());
         params.put("labCode", sample.labCode().orElse(""));
@@ -545,9 +538,9 @@ public final class ExcavationStore {
 
         conn.query(
                 """
-                MATCH (f:Find {id: $findId})
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $findId, excavationId: $excId})
                 CREATE (s:DatedSample {
-                    id: $id, labCode: $labCode, rawMeasurement: $rawMeasurement,
+                    id: $id, excavationId: $excId, labCode: $labCode, rawMeasurement: $rawMeasurement,
                     calibrationCurve: $calibrationCurve, calibrationMethod: $calibrationMethod,
                     confidenceLevel: $confidenceLevel, calibratedIntervalsJson: $calibratedIntervalsJson,
                     hullEarliest: $hullEarliest, hullLatest: $hullLatest,
@@ -558,18 +551,20 @@ public final class ExcavationStore {
                 params);
     }
 
-    private void insertRelationClaim(Database.Connection conn, RelationClaim claim) {
+    private void insertRelationClaim(Database.Connection conn, String excavationId, RelationClaim claim) {
         conn.query(
                 """
-                MATCH (fromCtx:Context {id: $fromId}), (toCtx:Context {id: $toId})
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(fromCtx:Context {id: $fromId, excavationId: $excId})
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(toCtx:Context {id: $toId, excavationId: $excId})
                 CREATE (r:RelationClaim {
-                    id: $id, relationType: $relationType, status: $status,
+                    id: $id, excavationId: $excId, relationType: $relationType, status: $status,
                     confidence: $confidence, sourceQuote: $sourceQuote, recordedBy: $recordedBy
                 })
                 CREATE (r)-[:FROM_CONTEXT]->(fromCtx)
                 CREATE (r)-[:TO_CONTEXT]->(toCtx)
                 """,
                 Map.of(
+                        "excId", excavationId,
                         "fromId", claim.fromContextId(),
                         "toId", claim.toContextId(),
                         "id", claim.id(),
@@ -582,50 +577,156 @@ public final class ExcavationStore {
         if (claim.noteId().isPresent()) {
             conn.query(
                     """
-                    MATCH (r:RelationClaim {id: $claimId}), (n:FieldNote {id: $noteId})
+                    MATCH (r:RelationClaim {id: $claimId, excavationId: $excId})
+                    MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:HAS_NOTE]->(n:FieldNote {id: $noteId, excavationId: $excId})
                     CREATE (r)-[:CITES_NOTE]->(n)
                     """,
-                    Map.of("claimId", claim.id(), "noteId", claim.noteId().get()));
+                    Map.of("excId", excavationId, "claimId", claim.id(), "noteId", claim.noteId().get()));
         }
     }
 
-    private void insertAssociationClaim(Database.Connection conn, AssociationClaim claim) {
+    private void insertAssociationClaim(Database.Connection conn, String excavationId, AssociationClaim claim) {
         conn.query(
                 """
-                MATCH (s:DatedSample {id: $sampleId}), (ev:LifecycleEvent {id: $eventId})
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(:Find)-[:HAS_SAMPLE]->(s:DatedSample {id: $sampleId, excavationId: $excId})
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context {id: $contextId, excavationId: $excId})-[:HAS_EVENT]->(ev:LifecycleEvent {id: $eventId, excavationId: $excId})
                 CREATE (a:AssociationClaim {
-                    id: $id, associationRole: $associationRole, constraintType: $constraintType,
-                    status: $status, confidence: $confidence,
+                    id: $id, excavationId: $excId, associationRole: $associationRole,
+                    constraintType: $constraintType, status: $status, confidence: $confidence,
                     sourceQuote: $sourceQuote, recordedBy: $recordedBy
                 })
                 CREATE (s)-[:HAS_ASSOCIATION]->(a)
                 CREATE (a)-[:CONSTRAINS_EVENT]->(ev)
                 """,
-                Map.of(
-                        "sampleId", claim.sampleId(),
-                        "eventId", eventId(claim.contextId(), claim.stage()),
-                        "id", claim.id(),
-                        "associationRole", claim.associationRole().name(),
-                        "constraintType", claim.constraintType().name(),
-                        "status", claim.status().name(),
-                        "confidence", claim.confidence().name(),
-                        "sourceQuote", claim.sourceQuote(),
-                        "recordedBy", claim.recordedBy()));
+                Map.ofEntries(
+                        Map.entry("excId", excavationId),
+                        Map.entry("sampleId", claim.sampleId()),
+                        Map.entry("contextId", claim.contextId()),
+                        Map.entry("eventId", eventId(excavationId, claim.contextId(), claim.stage())),
+                        Map.entry("id", claim.id()),
+                        Map.entry("associationRole", claim.associationRole().name()),
+                        Map.entry("constraintType", claim.constraintType().name()),
+                        Map.entry("status", claim.status().name()),
+                        Map.entry("confidence", claim.confidence().name()),
+                        Map.entry("sourceQuote", claim.sourceQuote()),
+                        Map.entry("recordedBy", claim.recordedBy())));
 
         if (claim.noteId().isPresent()) {
             conn.query(
                     """
-                    MATCH (a:AssociationClaim {id: $claimId}), (n:FieldNote {id: $noteId})
+                    MATCH (a:AssociationClaim {id: $claimId, excavationId: $excId})
+                    MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:HAS_NOTE]->(n:FieldNote {id: $noteId, excavationId: $excId})
                     CREATE (a)-[:CITES_NOTE]->(n)
                     """,
-                    Map.of("claimId", claim.id(), "noteId", claim.noteId().get()));
+                    Map.of("excId", excavationId, "claimId", claim.id(), "noteId", claim.noteId().get()));
         }
+    }
+
+    private static void assertExcavationDoesNotExist(Database.Connection conn, String excavationId) {
+        Database.Result res = conn.query(
+                "MATCH (e:Excavation {id: $excId}) RETURN e.id LIMIT 1",
+                Map.of("excId", excavationId));
+        if (!res.rows().isEmpty()) {
+            throw new IllegalArgumentException("Excavation already exists: " + excavationId);
+        }
+    }
+
+    private static void assertExcavationExists(Database.Connection conn, String excavationId) {
+        Database.Result res = conn.query(
+                "MATCH (e:Excavation {id: $excId}) RETURN e.id LIMIT 1",
+                Map.of("excId", excavationId));
+        if (res.rows().isEmpty()) {
+            throw new StoreException("Excavation not found: " + excavationId);
+        }
+    }
+
+    private static void assertContextInExcavation(Database.Connection conn, String excavationId, String contextId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
+                RETURN c.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "contextId", contextId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Context " + contextId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static void assertFindInExcavation(Database.Connection conn, String excavationId, String findId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $findId, excavationId: $excId})
+                RETURN f.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "findId", findId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Find " + findId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static void assertSampleInExcavation(Database.Connection conn, String excavationId, String sampleId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(:Find)-[:HAS_SAMPLE]->(s:DatedSample {id: $sampleId, excavationId: $excId})
+                RETURN s.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "sampleId", sampleId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "DatedSample " + sampleId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static String assertNoteInExcavation(Database.Connection conn, String excavationId, String noteId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:HAS_NOTE]->(n:FieldNote {id: $noteId, excavationId: $excId})
+                RETURN n.text LIMIT 1
+                """,
+                Map.of("excId", excavationId, "noteId", noteId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "FieldNote " + noteId + " does not belong to excavation " + excavationId);
+        }
+        return asString(res.rows().getFirst().getFirst());
+    }
+
+    private static void assertNoteContainsQuote(
+            Database.Connection conn,
+            String excavationId,
+            String noteId,
+            String sourceQuote) {
+        String noteText = assertNoteInExcavation(conn, excavationId, noteId);
+        if (sourceQuote == null || sourceQuote.isBlank()) {
+            throw new IllegalArgumentException(
+                    "sourceQuote must be a non-blank verbatim substring of FieldNote " + noteId);
+        }
+        if (!noteText.contains(sourceQuote)) {
+            throw new IllegalArgumentException(
+                    "sourceQuote must be an exact verbatim substring of FieldNote " + noteId);
+        }
+    }
+
+    private static Optional<String> resolveUniqueExcavationId(
+            Database.Result res,
+            String entityKind,
+            String entityId) {
+        if (res.rows().isEmpty()) {
+            return Optional.empty();
+        }
+        if (res.rows().size() > 1) {
+            throw new IllegalArgumentException(
+                    "Ambiguous " + entityKind + " identifier across multiple excavations: " + entityId);
+        }
+        return Optional.of(asString(res.rows().getFirst().getFirst()));
     }
 
     private List<Context> loadContexts(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {excavationId: $excId})
                 RETURN c.id, c.code, c.trench, c.contextType, c.description
                 ORDER BY c.id
                 """,
@@ -645,7 +746,7 @@ public final class ExcavationStore {
     private List<FieldNote> loadFieldNotes(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context)-[:HAS_NOTE]->(n:FieldNote)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {excavationId: $excId})-[:HAS_NOTE]->(n:FieldNote {excavationId: $excId})
                 RETURN n.id, c.id, n.author, n.recordedAt, n.text
                 ORDER BY n.id
                 """,
@@ -665,7 +766,7 @@ public final class ExcavationStore {
     private List<Find> loadFinds(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context)-[:CONTAINS_FIND]->(f:Find)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {excavationId: $excId})-[:CONTAINS_FIND]->(f:Find {excavationId: $excId})
                 RETURN f.id, c.id, f.code, f.material, f.isDatable, f.notes
                 ORDER BY f.id
                 """,
@@ -686,7 +787,7 @@ public final class ExcavationStore {
     private List<DatedSample> loadDatedSamples(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find)-[:HAS_SAMPLE]->(s:DatedSample)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context {excavationId: $excId})-[:CONTAINS_FIND]->(f:Find {excavationId: $excId})-[:HAS_SAMPLE]->(s:DatedSample {excavationId: $excId})
                 RETURN s.id, f.id, s.labCode, s.rawMeasurement, s.calibrationCurve,
                        s.calibrationMethod, s.confidenceLevel, s.calibratedIntervalsJson,
                        s.hullEarliest, s.hullLatest, s.isConservativeHull
@@ -715,8 +816,9 @@ public final class ExcavationStore {
     private List<RelationClaim> loadRelationClaims(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(fromCtx:Context)<-[:FROM_CONTEXT]-(r:RelationClaim)-[:TO_CONTEXT]->(toCtx:Context)
-                OPTIONAL MATCH (r)-[:CITES_NOTE]->(n:FieldNote)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(fromCtx:Context {excavationId: $excId})
+                      <-[:FROM_CONTEXT]-(r:RelationClaim {excavationId: $excId})-[:TO_CONTEXT]->(toCtx:Context {excavationId: $excId})
+                OPTIONAL MATCH (r)-[:CITES_NOTE]->(n:FieldNote {excavationId: $excId})
                 RETURN r.id, fromCtx.id, toCtx.id, r.relationType, r.status, r.confidence, n.id, r.sourceQuote, r.recordedBy
                 ORDER BY r.id
                 """,
@@ -740,9 +842,11 @@ public final class ExcavationStore {
     private List<AssociationClaim> loadAssociationClaims(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context)-[:HAS_EVENT]->(ev:LifecycleEvent)
-                      <-[:CONSTRAINS_EVENT]-(a:AssociationClaim)<-[:HAS_ASSOCIATION]-(s:DatedSample)
-                OPTIONAL MATCH (a)-[:CITES_NOTE]->(n:FieldNote)
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {excavationId: $excId})
+                      -[:HAS_EVENT]->(ev:LifecycleEvent {excavationId: $excId})
+                      <-[:CONSTRAINS_EVENT]-(a:AssociationClaim {excavationId: $excId})
+                      <-[:HAS_ASSOCIATION]-(s:DatedSample {excavationId: $excId})
+                OPTIONAL MATCH (a)-[:CITES_NOTE]->(n:FieldNote {excavationId: $excId})
                 RETURN a.id, s.id, c.id, ev.stage, a.associationRole, a.constraintType,
                        a.status, a.confidence, n.id, a.sourceQuote, a.recordedBy
                 ORDER BY a.id
@@ -769,7 +873,7 @@ public final class ExcavationStore {
     private List<Interpretation> loadInterpretations(Database.Connection conn, String excavationId) {
         Database.Result res = conn.query(
                 """
-                MATCH (:Excavation {id: $excId})-[:HAS_INTERPRETATION]->(i:Interpretation)
+                MATCH (:Excavation {id: $excId})-[:HAS_INTERPRETATION]->(i:Interpretation {excavationId: $excId})
                 RETURN i.id, i.name, i.summary, i.hypothesisGroup
                 ORDER BY i.id
                 """,
@@ -777,19 +881,21 @@ public final class ExcavationStore {
         List<Interpretation> list = new ArrayList<>(res.rows().size());
         for (List<Object> row : res.rows()) {
             String interpId = asString(row.get(0));
-            List<String> relIds = loadStringColumn(
+            List<String> relIds = loadScopedStringColumn(
                     conn,
                     """
-                    MATCH (:Interpretation {id: $id})-[:ASSUMES_RELATION]->(r:RelationClaim)
+                    MATCH (:Interpretation {id: $id, excavationId: $excId})-[:ASSUMES_RELATION]->(r:RelationClaim {excavationId: $excId})
                     RETURN r.id ORDER BY r.id
                     """,
+                    excavationId,
                     interpId);
-            List<String> assocIds = loadStringColumn(
+            List<String> assocIds = loadScopedStringColumn(
                     conn,
                     """
-                    MATCH (:Interpretation {id: $id})-[:ASSUMES_ASSOCIATION]->(a:AssociationClaim)
+                    MATCH (:Interpretation {id: $id, excavationId: $excId})-[:ASSUMES_ASSOCIATION]->(a:AssociationClaim {excavationId: $excId})
                     RETURN a.id ORDER BY a.id
                     """,
+                    excavationId,
                     interpId);
             list.add(new Interpretation(
                     interpId,
@@ -802,8 +908,12 @@ public final class ExcavationStore {
         return list;
     }
 
-    private static List<String> loadStringColumn(Database.Connection conn, String cypher, String id) {
-        Database.Result res = conn.query(cypher, Map.of("id", id));
+    private static List<String> loadScopedStringColumn(
+            Database.Connection conn,
+            String cypher,
+            String excavationId,
+            String id) {
+        Database.Result res = conn.query(cypher, Map.of("excId", excavationId, "id", id));
         List<String> out = new ArrayList<>(res.rows().size());
         for (List<Object> row : res.rows()) {
             out.add(asString(row.get(0)));

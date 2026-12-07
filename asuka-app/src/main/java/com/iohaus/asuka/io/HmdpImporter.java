@@ -1,5 +1,6 @@
 package com.iohaus.asuka.io;
 
+import com.iohaus.asuka.engine.BoundsComputer;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
 import com.iohaus.asuka.excavation.Context;
@@ -107,6 +108,10 @@ public final class HmdpImporter {
                     row.getOrDefault("description", ""));
             if (!contextIds.add(ctx.id())) {
                 throw new ImportException("Duplicate HMDP context id: " + ctx.id());
+            }
+            if (contexts.size() >= BoundsComputer.MAX_CONTEXT_COUNT) {
+                throw new ImportException(
+                        "Excavation context count exceeds analytical limit of " + BoundsComputer.MAX_CONTEXT_COUNT);
             }
             contexts.add(ctx);
         }

@@ -170,13 +170,14 @@ export default function WorkbenchPage() {
     e.preventDefault();
     const fromId = relFrom || workspace.contexts[0]?.id || '';
     const toId = relTo || workspace.contexts[1]?.id || '';
-    if (!fromId || !toId || fromId === toId) return;
+    const effectiveNoteId = relNoteId || workspace.fieldNotes[0]?.id || '';
+    if (!fromId || !toId || fromId === toId || !effectiveNoteId || !relQuote.trim()) return;
     addRelation.mutate(
       {
         fromContextId: fromId,
         toContextId: toId,
         relationType: relType,
-        noteId: relNoteId || undefined,
+        noteId: effectiveNoteId,
         sourceQuote: relQuote.trim(),
       },
       {
@@ -557,9 +558,15 @@ export default function WorkbenchPage() {
                       </select>
                     </label>
                     <label className="ak-field">
-                      <span>Supporting field note</span>
-                      <select value={relNoteId} onChange={(e) => setRelNoteId(e.target.value)}>
-                        <option value="">No linked field note</option>
+                      <span>Supporting field note (required)</span>
+                      <select
+                        required
+                        value={relNoteId || workspace.fieldNotes[0]?.id || ''}
+                        onChange={(e) => setRelNoteId(e.target.value)}
+                      >
+                        {workspace.fieldNotes.length === 0 && (
+                          <option value="">Add a field note to a context first</option>
+                        )}
                         {workspace.fieldNotes.map((n) => {
                           const ctx = workspace.contexts.find((c) => c.id === n.contextId);
                           const snippet = n.text.length > 52 ? `${n.text.slice(0, 52)}...` : n.text;
@@ -572,11 +579,12 @@ export default function WorkbenchPage() {
                       </select>
                     </label>
                     <label className="ak-field">
-                      <span>Field observation quote (optional)</span>
+                      <span>Verbatim quote from selected note (required)</span>
                       <textarea
                         className="ak-textarea"
                         rows={2}
-                        placeholder="Record the physical interface observed in the trench..."
+                        required
+                        placeholder="Paste an exact verbatim quote from the selected field note..."
                         value={relQuote}
                         onChange={(e) => setRelQuote(e.target.value)}
                       />
@@ -589,7 +597,12 @@ export default function WorkbenchPage() {
                       <button
                         type="submit"
                         className="ak-btn ak-btn-signal"
-                        disabled={addRelation.isPending || relFrom === relTo}
+                        disabled={
+                          addRelation.isPending ||
+                          relFrom === relTo ||
+                          workspace.fieldNotes.length === 0 ||
+                          !relQuote.trim()
+                        }
                       >
                         {addRelation.isPending ? 'Saving...' : 'Add Relation'}
                       </button>

@@ -14,6 +14,7 @@ import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.ConflictSet;
 import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.DatedSample;
+import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.Find;
 import com.iohaus.asuka.excavation.ImpliedBound;
 import com.iohaus.asuka.excavation.Interpretation;
@@ -85,7 +86,7 @@ public final class ExcavationAnalysis {
                     .orElseThrow(() -> new StoreException("Excavation not found: " + excavationId));
 
             AnalysisRunResult computed = evaluateInMemory(snapshot, triggerDescription, protocol);
-            return analysisRunStore.persistRun(computed);
+            return analysisRunStore.persistRun(computed, snapshot);
         } finally {
             lock.unlock();
         }
@@ -102,16 +103,24 @@ public final class ExcavationAnalysis {
 
         snapshot.contexts().stream()
                 .sorted(Comparator.comparing(Context::id))
-                .forEach(c -> sb.append("|ctx:").append(c.id()).append(':').append(c.code()));
+                .forEach(c -> sb.append("|ctx:").append(c.id()).append(':').append(c.code())
+                        .append(':').append(c.trench()).append(':').append(c.contextType()));
+
+        snapshot.fieldNotes().stream()
+                .sorted(Comparator.comparing(FieldNote::id))
+                .forEach(n -> sb.append("|note:").append(n.id()).append(':').append(n.contextId())
+                        .append(':').append(n.author()).append(':').append(n.recordedAt())
+                        .append(':').append(n.text()));
 
         snapshot.finds().stream()
                 .sorted(Comparator.comparing(Find::id))
                 .forEach(f -> sb.append("|find:").append(f.id()).append(':').append(f.contextId())
-                        .append(':').append(f.isDatable()));
+                        .append(':').append(f.code()).append(':').append(f.isDatable()));
 
         snapshot.datedSamples().stream()
                 .sorted(Comparator.comparing(DatedSample::id))
                 .forEach(s -> sb.append("|smp:").append(s.id()).append(':').append(s.findId())
+                        .append(':').append(s.labCode().orElse("")).append(':').append(s.rawMeasurement().orElse(""))
                         .append(':').append(s.hullEarliest()).append(':').append(s.hullLatest())
                         .append(':').append(s.isConservativeHull()).append(':').append(s.confidenceLevel()));
 
@@ -119,14 +128,16 @@ public final class ExcavationAnalysis {
                 .sorted(Comparator.comparing(RelationClaim::id))
                 .forEach(r -> sb.append("|rel:").append(r.id()).append(':').append(r.fromContextId())
                         .append(':').append(r.toContextId()).append(':').append(r.relationType().name())
-                        .append(':').append(r.status().name()));
+                        .append(':').append(r.status().name()).append(':').append(r.confidence().name())
+                        .append(':').append(r.noteId().orElse("")).append(':').append(r.sourceQuote()));
 
         snapshot.associationClaims().stream()
                 .sorted(Comparator.comparing(AssociationClaim::id))
                 .forEach(a -> sb.append("|assoc:").append(a.id()).append(':').append(a.sampleId())
                         .append(':').append(a.contextId()).append(':').append(a.stage().name())
                         .append(':').append(a.associationRole().name()).append(':').append(a.constraintType().name())
-                        .append(':').append(a.status().name()));
+                        .append(':').append(a.status().name()).append(':').append(a.confidence().name())
+                        .append(':').append(a.noteId().orElse("")).append(':').append(a.sourceQuote()));
 
         snapshot.interpretations().stream()
                 .sorted(Comparator.comparing(Interpretation::id))

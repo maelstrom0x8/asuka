@@ -16,6 +16,7 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
   const [earliest, setEarliest] = useState<string>('1040');
   const [latest, setLatest] = useState<string>('1115');
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
+  const [noteQuote, setNoteQuote] = useState<string>('');
 
   const topCandidate = workspace.latestAnalysis.rankedInvestigations[0];
   const targetFind = topCandidate
@@ -29,12 +30,19 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
     const maxY = Number(latest);
     if (!Number.isFinite(minY) || !Number.isFinite(maxY) || minY > maxY) return;
 
+    const trimmedLabCode = labCode.trim();
+    const trimmedRaw = rawMeasurement.trim();
+    const trimmedQuote = noteQuote.trim();
+    const hasLabMeasurement = trimmedLabCode.length > 0 && trimmedRaw.length > 0;
+    if (selectedNoteId && trimmedQuote.length === 0) return;
+    if (!selectedNoteId && !hasLabMeasurement) return;
+
     addSample.mutate(
       {
         findId: targetFind.id,
         payload: {
-          labCode: labCode.trim() || null,
-          rawMeasurement: rawMeasurement.trim() || null,
+          labCode: trimmedLabCode || null,
+          rawMeasurement: trimmedRaw || null,
           calibrationCurve: 'IntCal20',
           calibrationMethod: 'AMS_RADIOCARBON',
           confidenceLevel: 0.954,
@@ -47,12 +55,15 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
           associationRole: 'PRIMARY_DEPOSITION',
           constraintType: 'CONTAINED_WITHIN',
           noteId: selectedNoteId || null,
-          sourceQuote: 'Laboratory AMS date entered in workbench',
+          sourceQuote: selectedNoteId ? trimmedQuote : '',
           recordedBy: 'Field Archaeologist',
         },
       },
       {
-        onSuccess: () => setShowDateForm(false),
+        onSuccess: () => {
+          setNoteQuote('');
+          setShowDateForm(false);
+        },
       },
     );
   };
@@ -160,9 +171,9 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
                 </label>
               </div>
               <label className="ak-field">
-                <span>Supporting field note</span>
+                <span>Supporting field note (optional if lab measurement provided)</span>
                 <select value={selectedNoteId} onChange={(e) => setSelectedNoteId(e.target.value)}>
-                  <option value="">No linked field note</option>
+                  <option value="">Laboratory measurement only</option>
                   {workspace.fieldNotes.map((n) => {
                     const ctx = workspace.contexts.find((c) => c.id === n.contextId);
                     const snippet = n.text.length > 48 ? `${n.text.slice(0, 48)}...` : n.text;
@@ -174,6 +185,17 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
                   })}
                 </select>
               </label>
+              {selectedNoteId && (
+                <label className="ak-field">
+                  <span>Verbatim quote from selected note</span>
+                  <input
+                    required
+                    placeholder="Exact substring from the cited field note"
+                    value={noteQuote}
+                    onChange={(e) => setNoteQuote(e.target.value)}
+                  />
+                </label>
+              )}
               {addSample.error && <div className="ak-alert ak-alert-conflict">{addSample.error.message}</div>}
               <div className="ak-toolbar-group">
                 <button type="submit" className="ak-btn ak-btn-signal" disabled={addSample.isPending}>

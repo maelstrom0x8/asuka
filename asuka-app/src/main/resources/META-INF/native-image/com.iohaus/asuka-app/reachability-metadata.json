@@ -395,6 +395,12 @@
       "allDeclaredFields": true
     },
     {
+      "type": "com.iohaus.asuka.store.ExcavationSnapshot",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "com.iohaus.asuka.store.AnalysisRunSummary",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,

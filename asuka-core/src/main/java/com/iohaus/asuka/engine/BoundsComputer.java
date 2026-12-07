@@ -13,6 +13,7 @@ import java.util.PriorityQueue;
 public final class BoundsComputer {
 
     public static final int MAX_VERTEX_COUNT = 6_001;
+    public static final int MAX_CONTEXT_COUNT = (MAX_VERTEX_COUNT - 1) / (LifecycleStage.values().length * 2);
 
     private record ReweightedEdge(int to, long weight) {
     }

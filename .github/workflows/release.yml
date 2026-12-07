@@ -26,12 +26,15 @@ jobs:
           - os: ubuntu-latest
             target: linux-amd64
             is_linux: true
+            xmx: -J-Xmx10g
           - os: ubuntu-24.04-arm
             target: linux-arm64
             is_linux: true
+            xmx: -J-Xmx10g
           - os: macos-14
             target: darwin-arm64
             is_linux: false
+            xmx: -J-Xmx5g
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +55,7 @@ jobs:
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - name: Build native executable
-        run: ./mvnw -Pnative -Drevision="${{ steps.meta.outputs.version }}" -DskipTests package
+        run: ./mvnw -Pnative -Drevision="${{ steps.meta.outputs.version }}" -Dnative.build.xmx="${{ matrix.xmx }}" -DskipTests package
       - name: Smoke test native executable
         shell: bash
         run: bash scripts/smoke-native.sh asuka-app/target/asuka

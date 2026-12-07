@@ -1,5 +1,6 @@
 package com.iohaus.asuka.io;
 
+import com.iohaus.asuka.engine.BoundsComputer;
 import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.AssociationRole;
 import com.iohaus.asuka.excavation.CalibratedInterval;
@@ -117,6 +118,10 @@ public final class PhaserJsonImporter {
                     optionalText(n, "description", ""));
             if (!contextIds.add(ctx.id())) {
                 throw new ImportException("Duplicate context id: " + ctx.id());
+            }
+            if (contexts.size() >= BoundsComputer.MAX_CONTEXT_COUNT) {
+                throw new ImportException(
+                        "Excavation context count exceeds analytical limit of " + BoundsComputer.MAX_CONTEXT_COUNT);
             }
             contexts.add(ctx);
         }
