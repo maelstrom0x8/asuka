@@ -5,6 +5,7 @@ import com.iohaus.asuka.engine.StnProtocol;
 import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
+import com.iohaus.asuka.excavation.ConflictSet;
 import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.DatedSample;
 import com.iohaus.asuka.excavation.FieldNote;
@@ -12,14 +13,19 @@ import com.iohaus.asuka.excavation.Find;
 import com.iohaus.asuka.excavation.ImpliedBound;
 import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.InterpretationOutcome;
+import com.iohaus.asuka.excavation.LifecycleStage;
+import com.iohaus.asuka.excavation.ProvenanceRef;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.excavation.SourceKind;
+import com.iohaus.asuka.excavation.UseLifecycleMode;
 import com.iohaus.asuka.store.AnalysisRunResult;
 import com.iohaus.asuka.store.AnalysisRunStore;
 import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -34,7 +40,12 @@ import java.util.Set;
 public final class RelateContextService {
 
     private static final int MAX_TRAVERSAL_HOPS = 2;
-    private static final int MAX_RELATED_ITEMS = 40;
+    private static final int MAX_CONTEXT_ITEMS = 8;
+    private static final int MAX_RELATION_ITEMS = 10;
+    private static final int MAX_ASSOCIATION_ITEMS = 8;
+    private static final int MAX_SAMPLE_ITEMS = 6;
+    private static final int MAX_NOTE_ITEMS = 8;
+    private static final int MAX_FIND_ITEMS = 6;
 
     private final ExcavationStore excavationStore;
     private final AnalysisRunStore analysisRunStore;
@@ -227,6 +238,10 @@ public final class RelateContextService {
             return new ContextBundles.RelatedEvidenceBundle(excavationId, targetId, 1, List.copyOf(merged));
         }
 
+        if ("CONFLICT".equals(normalizedType) || "CONFLICT_SET".equals(normalizedType)) {
+            return traceConflictSet(snapshot, targetId);
+        }
+
         Map<String, FieldNote> notesById = indexNotes(snapshot);
         Map<String, DatedSample> samplesById = indexSamples(snapshot);
         List<ContextBundles.EvidenceItem> items = new ArrayList<>();
@@ -340,9 +355,16 @@ public final class RelateContextService {
             }
         }
 
+        List<String> orderedVisited = visited.stream()
+                .sorted(Comparator.comparingInt((String id) -> depth.getOrDefault(id, Integer.MAX_VALUE))
+                        .thenComparing(Comparator.naturalOrder()))
+                .toList();
+
         List<ContextBundles.EvidenceItem> items = new ArrayList<>();
-        for (String ctxId : visited) {
-            if (items.size() >= MAX_RELATED_ITEMS) {
+
+        int addedContexts = 0;
+        for (String ctxId : orderedVisited) {
+            if (addedContexts >= MAX_CONTEXT_ITEMS) {
                 break;
             }
             Context ctx = ctxById.get(ctxId);
@@ -357,85 +379,140 @@ public final class RelateContextService {
                         ctx.code() + " [" + ctx.contextType() + "]: " + ctx.description(),
                         "",
                         ""));
+                addedContexts++;
             }
         }
-        for (FieldNote note : snapshot.fieldNotes()) {
-            if (visited.contains(note.contextId()) && items.size() < MAX_RELATED_ITEMS) {
-                items.add(new ContextBundles.EvidenceItem(
-                        note.id(),
-                        "FieldNote",
-                        ContextBundles.EpistemicLayer.OBSERVATION,
-                        codeOf(ctxById, note.contextId()) + " (hop " + depth.get(note.contextId()) + ")",
-                        "RECORDED",
-                        "PRIMARY",
-                        note.author(),
-                        note.text(),
-                        note.id()));
+
+        List<RelationClaim> acceptedRelations = snapshot.relationClaims().stream()
+                .filter(rel -> rel.status() == ClaimStatus.ACCEPTED
+                        && visited.contains(rel.fromContextId())
+                        && visited.contains(rel.toContextId()))
+                .sorted(Comparator.comparingInt((RelationClaim rel) -> Math.min(
+                                depth.getOrDefault(rel.fromContextId(), Integer.MAX_VALUE),
+                                depth.getOrDefault(rel.toContextId(), Integer.MAX_VALUE)))
+                        .thenComparing(RelationClaim::id))
+                .toList();
+        int addedRelations = 0;
+        for (RelationClaim rel : acceptedRelations) {
+            if (addedRelations >= MAX_RELATION_ITEMS) {
+                break;
             }
+            items.add(new ContextBundles.EvidenceItem(
+                    rel.id(),
+                    "RelationClaim",
+                    epistemicLayerFor(rel.status()),
+                    codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
+                            + codeOf(ctxById, rel.toContextId()),
+                    rel.status().name(),
+                    rel.confidence().name(),
+                    rel.relationType().name(),
+                    rel.sourceQuote(),
+                    rel.noteId().orElse("")));
+            addedRelations++;
         }
-        Set<String> visitedFindIds = new LinkedHashSet<>();
-        for (Find find : snapshot.finds()) {
-            if (visited.contains(find.contextId()) && items.size() < MAX_RELATED_ITEMS) {
-                visitedFindIds.add(find.id());
-                items.add(new ContextBundles.EvidenceItem(
-                        find.id(),
-                        "Find",
-                        ContextBundles.EpistemicLayer.OBSERVATION,
-                        codeOf(ctxById, find.contextId()) + " -[:CONTAINS_FIND]-> " + find.code(),
-                        find.isDatable() ? "DATABLE" : "NON_DATABLE",
-                        find.material(),
-                        find.code() + " (" + find.material() + ")",
-                        find.notes(),
-                        ""));
+
+        List<AssociationClaim> visitedAssocs = snapshot.associationClaims().stream()
+                .filter(assoc -> visited.contains(assoc.contextId()))
+                .sorted(Comparator.comparingInt((AssociationClaim a) -> depth.getOrDefault(a.contextId(), Integer.MAX_VALUE))
+                        .thenComparing(AssociationClaim::id))
+                .toList();
+        int addedAssocs = 0;
+        for (AssociationClaim assoc : visitedAssocs) {
+            if (addedAssocs >= MAX_ASSOCIATION_ITEMS) {
+                break;
             }
+            items.add(new ContextBundles.EvidenceItem(
+                    assoc.id(),
+                    "AssociationClaim",
+                    epistemicLayerFor(assoc.status()),
+                    assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> "
+                            + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
+                    assoc.status().name(),
+                    assoc.confidence().name(),
+                    assoc.associationRole().name(),
+                    assoc.sourceQuote(),
+                    assoc.noteId().orElse("")));
+            addedAssocs++;
         }
-        for (DatedSample smp : snapshot.datedSamples()) {
-            if (visitedFindIds.contains(smp.findId()) && items.size() < MAX_RELATED_ITEMS) {
-                items.add(new ContextBundles.EvidenceItem(
-                        smp.id(),
-                        "DatedSample",
-                        ContextBundles.EpistemicLayer.LAB_RECORD,
-                        smp.findId() + " -[:HAS_SAMPLE]-> " + smp.id(),
-                        smp.isConservativeHull() ? "ADMISSIBLE" : "RECORD_ONLY",
-                        String.format("%.3f", smp.confidenceLevel()),
-                        smp.labCode().orElse(smp.calibrationMethod())
-                                + " [" + smp.hullEarliest() + ", " + smp.hullLatest() + "]",
-                        smp.rawMeasurement().orElse(""),
-                        ""));
-            }
+
+        Map<String, Find> findsById = new HashMap<>();
+        for (Find f : snapshot.finds()) {
+            findsById.put(f.id(), f);
         }
-        for (RelationClaim rel : snapshot.relationClaims()) {
-            if (rel.status() == ClaimStatus.ACCEPTED
-                    && visited.contains(rel.fromContextId())
-                    && visited.contains(rel.toContextId())
-                    && items.size() < MAX_RELATED_ITEMS) {
-                items.add(new ContextBundles.EvidenceItem(
-                        rel.id(),
-                        "RelationClaim",
-                        epistemicLayerFor(rel.status()),
-                        codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
-                                + codeOf(ctxById, rel.toContextId()),
-                        rel.status().name(),
-                        rel.confidence().name(),
-                        rel.relationType().name(),
-                        rel.sourceQuote(),
-                        rel.noteId().orElse("")));
+        List<DatedSample> visitedSamples = snapshot.datedSamples().stream()
+                .filter(smp -> {
+                    Find f = findsById.get(smp.findId());
+                    return f != null && visited.contains(f.contextId());
+                })
+                .sorted(Comparator.comparingInt((DatedSample smp) -> {
+                            Find f = findsById.get(smp.findId());
+                            return f == null ? Integer.MAX_VALUE : depth.getOrDefault(f.contextId(), Integer.MAX_VALUE);
+                        })
+                        .thenComparing(DatedSample::id))
+                .toList();
+        int addedSamples = 0;
+        for (DatedSample smp : visitedSamples) {
+            if (addedSamples >= MAX_SAMPLE_ITEMS) {
+                break;
             }
+            items.add(new ContextBundles.EvidenceItem(
+                    smp.id(),
+                    "DatedSample",
+                    ContextBundles.EpistemicLayer.LAB_RECORD,
+                    smp.findId() + " -[:HAS_SAMPLE]-> " + smp.id(),
+                    smp.isConservativeHull() ? "ADMISSIBLE" : "RECORD_ONLY",
+                    String.format("%.3f", smp.confidenceLevel()),
+                    smp.labCode().orElse(smp.calibrationMethod())
+                            + " [" + smp.hullEarliest() + ", " + smp.hullLatest() + "]",
+                    smp.rawMeasurement().orElse(""),
+                    ""));
+            addedSamples++;
         }
-        for (AssociationClaim assoc : snapshot.associationClaims()) {
-            if (visited.contains(assoc.contextId()) && items.size() < MAX_RELATED_ITEMS) {
-                items.add(new ContextBundles.EvidenceItem(
-                        assoc.id(),
-                        "AssociationClaim",
-                        epistemicLayerFor(assoc.status()),
-                        assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> "
-                                + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
-                        assoc.status().name(),
-                        assoc.confidence().name(),
-                        assoc.associationRole().name(),
-                        assoc.sourceQuote(),
-                        assoc.noteId().orElse("")));
+
+        List<FieldNote> visitedNotes = snapshot.fieldNotes().stream()
+                .filter(note -> visited.contains(note.contextId()))
+                .sorted(Comparator.comparingInt((FieldNote n) -> depth.getOrDefault(n.contextId(), Integer.MAX_VALUE))
+                        .thenComparing(FieldNote::id))
+                .toList();
+        int addedNotes = 0;
+        for (FieldNote note : visitedNotes) {
+            if (addedNotes >= MAX_NOTE_ITEMS) {
+                break;
             }
+            items.add(new ContextBundles.EvidenceItem(
+                    note.id(),
+                    "FieldNote",
+                    ContextBundles.EpistemicLayer.OBSERVATION,
+                    codeOf(ctxById, note.contextId()) + " (hop " + depth.get(note.contextId()) + ")",
+                    "RECORDED",
+                    "PRIMARY",
+                    note.author(),
+                    note.text(),
+                    note.id()));
+            addedNotes++;
+        }
+
+        List<Find> visitedFinds = snapshot.finds().stream()
+                .filter(find -> visited.contains(find.contextId()))
+                .sorted(Comparator.comparingInt((Find f) -> depth.getOrDefault(f.contextId(), Integer.MAX_VALUE))
+                        .thenComparing(Find::id))
+                .toList();
+        int addedFinds = 0;
+        for (Find find : visitedFinds) {
+            if (addedFinds >= MAX_FIND_ITEMS) {
+                break;
+            }
+            items.add(new ContextBundles.EvidenceItem(
+                    find.id(),
+                    "Find",
+                    ContextBundles.EpistemicLayer.OBSERVATION,
+                    codeOf(ctxById, find.contextId()) + " -[:CONTAINS_FIND]-> " + find.code(),
+                    find.isDatable() ? "DATABLE" : "NON_DATABLE",
+                    find.material(),
+                    find.code() + " (" + find.material() + ")",
+                    find.notes(),
+                    ""));
+            addedFinds++;
         }
         return new ContextBundles.RelatedEvidenceBundle(excavationId, contextId, maxHops, List.copyOf(items));
     }
@@ -511,20 +588,32 @@ public final class RelateContextService {
     public ContextBundles.MissingEvidenceBundle identifyMissingEvidence(String excavationId) {
         ExcavationSnapshot snapshot = loadSnapshot(excavationId);
         Map<String, Context> ctxById = indexContexts(snapshot);
-        Set<String> datedFindIds = new HashSet<>();
+        Map<String, DatedSample> samplesById = indexSamples(snapshot);
+
+        Set<String> anySampleFindIds = new HashSet<>();
         for (DatedSample s : snapshot.datedSamples()) {
-            datedFindIds.add(s.findId());
+            anySampleFindIds.add(s.findId());
+        }
+
+        Set<String> admissiblyDatedFindIds = new HashSet<>();
+        for (AssociationClaim assoc : snapshot.associationClaims()) {
+            DatedSample sample = samplesById.get(assoc.sampleId());
+            Context ctx = ctxById.get(assoc.contextId());
+            if (emitsStnConstraint(assoc, sample) && isLifecycleStagePresent(ctx, assoc.stage())) {
+                admissiblyDatedFindIds.add(sample.findId());
+            }
         }
 
         List<ContextBundles.EvidenceItem> undatedFinds = new ArrayList<>();
         for (Find find : snapshot.finds()) {
-            if (find.isDatable() && !datedFindIds.contains(find.id())) {
+            if (find.isDatable() && !admissiblyDatedFindIds.contains(find.id())) {
+                String datingStatus = anySampleFindIds.contains(find.id()) ? "RECORD_ONLY_SAMPLE" : "UNDATED";
                 undatedFinds.add(new ContextBundles.EvidenceItem(
                         find.id(),
                         "Find",
                         ContextBundles.EpistemicLayer.OBSERVATION,
                         codeOf(ctxById, find.contextId()) + " -[:CONTAINS_FIND]-> " + find.code(),
-                        "UNDATED",
+                        datingStatus,
                         "DATABLE",
                         find.code() + " (" + find.material() + ")",
                         find.notes(),
@@ -660,6 +749,143 @@ public final class RelateContextService {
             map.put(s.id(), s);
         }
         return map;
+    }
+
+    private ContextBundles.RelatedEvidenceBundle traceConflictSet(ExcavationSnapshot snapshot, String conflictId) {
+        String excavationId = snapshot.excavation().id();
+        AnalysisRunResult latest = resolveLatestAnalysis(snapshot);
+        ConflictSet conflict = null;
+        if (latest.conflictSet().isPresent() && latest.conflictSet().get().id().equals(conflictId)) {
+            conflict = latest.conflictSet().get();
+        } else {
+            for (InterpretationOutcome outcome : latest.interpretationOutcomes()) {
+                if (outcome.conflictSet().isPresent() && outcome.conflictSet().get().id().equals(conflictId)) {
+                    conflict = outcome.conflictSet().get();
+                    break;
+                }
+            }
+        }
+        if (conflict == null) {
+            throw new AgentGuardrailException(
+                    "ConflictSet not found in latest analysis run of excavation " + excavationId + ": " + conflictId);
+        }
+
+        Map<String, Context> ctxById = indexContexts(snapshot);
+        Map<String, FieldNote> notesById = indexNotes(snapshot);
+        Map<String, DatedSample> samplesById = indexSamples(snapshot);
+        Map<String, RelationClaim> relById = new HashMap<>();
+        for (RelationClaim r : snapshot.relationClaims()) {
+            relById.put(r.id(), r);
+        }
+        Map<String, AssociationClaim> assocById = new HashMap<>();
+        for (AssociationClaim a : snapshot.associationClaims()) {
+            assocById.put(a.id(), a);
+        }
+
+        List<ContextBundles.EvidenceItem> items = new ArrayList<>();
+        items.add(new ContextBundles.EvidenceItem(
+                conflict.id(),
+                "ConflictSet",
+                ContextBundles.EpistemicLayer.DERIVED_COMPUTATION,
+                latest.run().id() + " -[:FOUND_CONFLICT]-> " + conflict.id(),
+                conflict.minimality().name(),
+                conflict.kind().name(),
+                conflict.summary(),
+                "",
+                ""));
+
+        Set<String> involvedContextIds = new LinkedHashSet<>();
+        Set<String> emittedNoteIds = new LinkedHashSet<>();
+        Set<String> emittedSampleIds = new LinkedHashSet<>();
+
+        for (ProvenanceRef ref : conflict.involvedClaims()) {
+            if (ref.sourceKind() == SourceKind.RELATION_CLAIM) {
+                RelationClaim rel = relById.get(ref.sourceNodeId());
+                if (rel != null) {
+                    involvedContextIds.add(rel.fromContextId());
+                    involvedContextIds.add(rel.toContextId());
+                    items.add(new ContextBundles.EvidenceItem(
+                            rel.id(),
+                            "RelationClaim",
+                            epistemicLayerFor(rel.status()),
+                            codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
+                                    + codeOf(ctxById, rel.toContextId()),
+                            rel.status().name(),
+                            rel.confidence().name(),
+                            rel.relationType().name(),
+                            rel.sourceQuote(),
+                            rel.noteId().orElse("")));
+                    rel.noteId().ifPresent(emittedNoteIds::add);
+                }
+            } else if (ref.sourceKind() == SourceKind.ASSOCIATION_CLAIM) {
+                AssociationClaim assoc = assocById.get(ref.sourceNodeId());
+                if (assoc != null) {
+                    involvedContextIds.add(assoc.contextId());
+                    items.add(new ContextBundles.EvidenceItem(
+                            assoc.id(),
+                            "AssociationClaim",
+                            epistemicLayerFor(assoc.status()),
+                            assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> "
+                                    + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
+                            assoc.status().name(),
+                            assoc.confidence().name(),
+                            assoc.associationRole().name(),
+                            assoc.sourceQuote(),
+                            assoc.noteId().orElse("")));
+                    emittedSampleIds.add(assoc.sampleId());
+                    assoc.noteId().ifPresent(emittedNoteIds::add);
+                }
+            }
+        }
+
+        for (String sampleId : emittedSampleIds) {
+            DatedSample smp = samplesById.get(sampleId);
+            if (smp != null) {
+                items.add(new ContextBundles.EvidenceItem(
+                        smp.id(),
+                        "DatedSample",
+                        ContextBundles.EpistemicLayer.LAB_RECORD,
+                        smp.findId() + " -[:HAS_SAMPLE]-> " + smp.id(),
+                        smp.isConservativeHull() ? "ADMISSIBLE" : "RECORD_ONLY",
+                        String.format("%.3f", smp.confidenceLevel()),
+                        smp.labCode().orElse(smp.calibrationMethod())
+                                + " [" + smp.hullEarliest() + ", " + smp.hullLatest() + "]",
+                        smp.rawMeasurement().orElse(""),
+                        ""));
+            }
+        }
+
+        for (FieldNote note : snapshot.fieldNotes()) {
+            if (involvedContextIds.contains(note.contextId())) {
+                emittedNoteIds.add(note.id());
+            }
+        }
+
+        for (String noteId : emittedNoteIds) {
+            FieldNote note = notesById.get(noteId);
+            if (note != null) {
+                items.add(new ContextBundles.EvidenceItem(
+                        note.id(),
+                        "FieldNote",
+                        ContextBundles.EpistemicLayer.OBSERVATION,
+                        codeOf(ctxById, note.contextId()) + " -[:HAS_NOTE]-> " + note.id(),
+                        "RECORDED",
+                        "PRIMARY",
+                        note.author(),
+                        note.text(),
+                        note.id()));
+            }
+        }
+
+        String rootId = involvedContextIds.isEmpty() ? conflict.id() : involvedContextIds.iterator().next();
+        return new ContextBundles.RelatedEvidenceBundle(excavationId, rootId, 2, List.copyOf(items));
+    }
+
+    private static boolean isLifecycleStagePresent(Context ctx, LifecycleStage stage) {
+        if (ctx == null) {
+            return false;
+        }
+        return !(stage == LifecycleStage.USE && ctx.useLifecycleMode() == UseLifecycleMode.ABSENT);
     }
 
     private static boolean emitsStnConstraint(RelationClaim claim, StnProtocol protocol) {

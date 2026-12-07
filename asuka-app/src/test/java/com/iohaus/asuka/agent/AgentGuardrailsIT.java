@@ -185,8 +185,50 @@ class AgentGuardrailsIT {
             assertThat(comparison.onlyInB()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-b");
 
             ContextBundles.MissingEvidenceBundle missing = tools.identifyMissingEvidence("exc-alder-ridge");
-            assertThat(missing.undatedDatableFinds()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("find-09");
+            assertThat(missing.undatedDatableFinds())
+                    .anyMatch(i -> i.entityId().equals("find-09") && i.status().equals("UNDATED"))
+                    .anyMatch(i -> i.entityId().equals("find-04") && i.status().equals("RECORD_ONLY_SAMPLE"));
             assertThat(missing.detachedAssociations()).extracting(ContextBundles.EvidenceItem::entityId).contains("assoc-04");
+
+            for (int n = 1; n <= 15; n++) {
+                excavationStore.addFieldNote(
+                        "exc-alder-ridge",
+                        new com.iohaus.asuka.excavation.FieldNote(
+                                "note-bulk-" + n,
+                                "ctx-101",
+                                "M. Okafor",
+                                "2026-06-16T08:00:00Z",
+                                "Bulk observation " + n + " on basal hearth C-101."));
+            }
+            ContextBundles.RelatedEvidenceBundle quotaBounded = tools.findRelatedEvidence("exc-alder-ridge", "ctx-101", 2);
+            assertThat(quotaBounded.items().stream().filter(i -> i.entityType().equals("FieldNote")).count())
+                    .isLessThanOrEqualTo(8);
+            assertThat(quotaBounded.items()).anyMatch(i -> i.entityType().equals("RelationClaim"));
+            assertThat(quotaBounded.items()).anyMatch(i -> i.entityType().equals("AssociationClaim"));
+            assertThat(quotaBounded.items()).anyMatch(i -> i.entityType().equals("DatedSample"));
+
+            excavationStore.updateAssociationClaim(
+                    "exc-alder-ridge",
+                    "assoc-04",
+                    com.iohaus.asuka.excavation.ClaimStatus.ACCEPTED,
+                    com.iohaus.asuka.excavation.AssociationRole.USE_PHASE_DEPOSIT);
+            var conflictRun = analysis.run(
+                    "exc-alder-ridge",
+                    "Accept intrusive coin for trace",
+                    com.iohaus.asuka.engine.StnProtocol.DEFAULT);
+            assertThat(conflictRun.conflictSet()).isPresent();
+            String conflictId = conflictRun.conflictSet().orElseThrow().id();
+            ContextBundles.RelatedEvidenceBundle conflictTrace = tools.traceEvidence("exc-alder-ridge", "CONFLICT_SET", conflictId);
+            assertThat(conflictTrace.items())
+                    .anyMatch(i -> i.entityId().equals(conflictId)
+                            && i.layer() == ContextBundles.EpistemicLayer.DERIVED_COMPUTATION)
+                    .anyMatch(i -> i.entityId().equals("assoc-04"))
+                    .anyMatch(i -> i.entityId().equals("assoc-05"))
+                    .anyMatch(i -> i.entityId().equals("rel-03"))
+                    .anyMatch(i -> i.entityId().equals("smp-04")
+                            && i.layer() == ContextBundles.EpistemicLayer.LAB_RECORD)
+                    .anyMatch(i -> i.entityId().equals("note-02")
+                            && i.layer() == ContextBundles.EpistemicLayer.OBSERVATION);
         }
     }
 }

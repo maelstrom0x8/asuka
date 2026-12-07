@@ -76,16 +76,16 @@ public final class AgentTools {
         return contextService.explainChronology(excavationId, contextId);
     }
 
-    @Tool(name = "trace_evidence", description = "Trace a CONTEXT, RELATION_CLAIM, or ASSOCIATION_CLAIM back to its underlying FieldNote observations and DatedSample lab records.")
+    @Tool(name = "trace_evidence", description = "Trace a CONTEXT, CONFLICT_SET, RELATION_CLAIM, or ASSOCIATION_CLAIM back to its participating claims, DatedSample lab records, and FieldNote observations.")
     public ContextBundles.RelatedEvidenceBundle traceEvidence(
             @ToolParam(description = "Excavation id") String excavationId,
-            @ToolParam(description = "Target type: CONTEXT, RELATION_CLAIM, or ASSOCIATION_CLAIM") String targetType,
+            @ToolParam(description = "Target type: CONTEXT, CONFLICT_SET, RELATION_CLAIM, or ASSOCIATION_CLAIM") String targetType,
             @ToolParam(description = "Target entity id") String targetId) {
         recordTool("trace_evidence");
         return contextService.traceEvidence(excavationId, targetType, targetId);
     }
 
-    @Tool(name = "find_related_evidence", description = "Retrieve bounded related field notes and claims within 1 to 2 stratigraphic hops of a context.")
+    @Tool(name = "find_related_evidence", description = "Retrieve prioritized, per-category bounded contexts, accepted claims, associations, samples, finds, and field notes within 1 to 2 stratigraphic hops of a context.")
     public ContextBundles.RelatedEvidenceBundle findRelatedEvidence(
             @ToolParam(description = "Excavation id") String excavationId,
             @ToolParam(description = "Root context id") String contextId,
