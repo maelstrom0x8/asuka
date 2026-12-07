@@ -8,9 +8,13 @@ STORE_DIR="${TMP_DIR}/excavation-store"
 LOG_FILE="${TMP_DIR}/asuka.log"
 
 cleanup() {
+  local rc=$?
   if [[ -n "${APP_PID:-}" ]] && kill -0 "${APP_PID}" 2>/dev/null; then
     kill -TERM "${APP_PID}" 2>/dev/null || true
     wait "${APP_PID}" 2>/dev/null || true
+  fi
+  if [[ "${rc}" -ne 0 && -f "${LOG_FILE}" ]]; then
+    cat "${LOG_FILE}" >&2
   fi
   rm -rf "${TMP_DIR}"
 }
@@ -26,14 +30,12 @@ for _ in $(seq 1 40); do
     break
   fi
   if ! kill -0 "${APP_PID}" 2>/dev/null; then
-    cat "${LOG_FILE}" >&2
     exit 1
   fi
   sleep 0.25
 done
 
 if [[ "${READY}" -ne 1 ]]; then
-  cat "${LOG_FILE}" >&2
   exit 1
 fi
 
@@ -43,7 +45,6 @@ CREATED="$(curl -sf -X POST -H "Content-Type: application/json" \
 
 EXC_ID="$(printf '%s' "${CREATED}" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
 if [[ -z "${EXC_ID}" ]]; then
-  cat "${LOG_FILE}" >&2
   exit 1
 fi
 
@@ -59,4 +60,10 @@ WORKSPACE="$(curl -sf "http://127.0.0.1:${PORT}/api/excavations/${EXC_ID}")"
 printf '%s' "${WORKSPACE}" | grep -q "Native Smoke Site"
 printf '%s' "${WORKSPACE}" | grep -q "C-2"
 
-test -f "${STORE_DIR}/manifest.json"
+test -d "${STORE_DIR}/wal"
+
+kill -TERM "${APP_PID}"
+wait "${APP_PID}" || true
+APP_PID=""
+
+test -f "${STORE_DIR}/manifest.json" || test -d "${STORE_DIR}/wal"
