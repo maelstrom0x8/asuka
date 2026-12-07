@@ -1,67 +1,71 @@
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Compass, FlaskConical, XCircle } from 'lucide-react';
-import type { ExcavationWorkspace } from '../api/types';
+import { CheckCircle2, Compass, FlaskConical, Plus, Trash2, XCircle } from 'lucide-react';
+import type { AssociationRole, ConstraintType, ExcavationWorkspace, LifecycleStage } from '../api/types';
 import { useAddSampleDate } from '../api/queries';
 import { usePreferences } from '../preferences';
 import { formatYearBound } from './matrixLayout';
 import { formatInterpretationStatus } from './domainLabels';
+import {
+  createEmptySampleDraft,
+  validateSampleFormDraft,
+  type SampleEvidenceSource,
+  type SampleFormDraft,
+} from './sampleFormValidation';
 
 export default function InterpretationsPanel({ workspace }: { workspace: ExcavationWorkspace }) {
   const { preferences } = usePreferences();
   const notation = preferences.dateNotation;
   const addSample = useAddSampleDate(workspace.excavation.id);
   const [showDateForm, setShowDateForm] = useState<boolean>(false);
-  const [labCode, setLabCode] = useState<string>('OxA-49201');
-  const [rawMeasurement, setRawMeasurement] = useState<string>('935 +/- 20 BP');
-  const [earliest, setEarliest] = useState<string>('1040');
-  const [latest, setLatest] = useState<string>('1115');
-  const [selectedNoteId, setSelectedNoteId] = useState<string>('');
-  const [noteQuote, setNoteQuote] = useState<string>('');
+  const [draft, setDraft] = useState<SampleFormDraft>(() => createEmptySampleDraft());
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
   const topCandidate = workspace.latestAnalysis.rankedInvestigations[0];
   const targetFind = topCandidate
     ? workspace.finds.find((f) => f.id === topCandidate.targetId)
     : workspace.finds.find((f) => f.isDatable);
 
+  const updateInterval = (index: number, field: 'earliest' | 'latest' | 'probability', value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      intervals: prev.intervals.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
+    }));
+  };
+
+  const addIntervalRow = () => {
+    setDraft((prev) => ({
+      ...prev,
+      intervals: [...prev.intervals, { earliest: '', latest: '', probability: '' }],
+    }));
+  };
+
+  const removeIntervalRow = (index: number) => {
+    setDraft((prev) => ({
+      ...prev,
+      intervals: prev.intervals.filter((_, i) => i !== index),
+    }));
+  };
+
   const handleSubmitDate = (e: FormEvent) => {
     e.preventDefault();
     if (!targetFind) return;
-    const minY = Number(earliest);
-    const maxY = Number(latest);
-    if (!Number.isFinite(minY) || !Number.isFinite(maxY) || minY > maxY) return;
 
-    const trimmedLabCode = labCode.trim();
-    const trimmedRaw = rawMeasurement.trim();
-    const trimmedQuote = noteQuote.trim();
-    const hasLabMeasurement = trimmedLabCode.length > 0 && trimmedRaw.length > 0;
-    if (selectedNoteId && trimmedQuote.length === 0) return;
-    if (!selectedNoteId && !hasLabMeasurement) return;
+    const validated = validateSampleFormDraft(draft, targetFind.contextId, workspace.fieldNotes);
+    if (!validated.ok) {
+      setValidationErrors(validated.errors);
+      return;
+    }
+    setValidationErrors([]);
 
     addSample.mutate(
       {
         findId: targetFind.id,
-        payload: {
-          labCode: trimmedLabCode || null,
-          rawMeasurement: trimmedRaw || null,
-          calibrationCurve: 'IntCal20',
-          calibrationMethod: 'AMS_RADIOCARBON',
-          confidenceLevel: 0.954,
-          calibratedIntervals: [{ earliest: minY, latest: maxY, probability: 0.954 }],
-          hullEarliest: minY,
-          hullLatest: maxY,
-          isConservativeHull: true,
-          contextId: targetFind.contextId,
-          stage: 'FORMATION',
-          associationRole: 'PRIMARY_DEPOSITION',
-          constraintType: 'CONTAINED_WITHIN',
-          noteId: selectedNoteId || null,
-          sourceQuote: selectedNoteId ? trimmedQuote : '',
-          recordedBy: 'Field Archaeologist',
-        },
+        payload: validated.payload,
       },
       {
         onSuccess: () => {
-          setNoteQuote('');
+          setDraft(createEmptySampleDraft());
+          setValidationErrors([]);
           setShowDateForm(false);
         },
       },
@@ -141,7 +145,11 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
             <button
               type="button"
               className="ak-btn ak-btn-signal"
-              onClick={() => setShowDateForm(true)}
+              onClick={() => {
+                setDraft(createEmptySampleDraft());
+                setValidationErrors([]);
+                setShowDateForm(true);
+              }}
             >
               <FlaskConical size={13} />
               Record date for {targetFind.code}
@@ -149,54 +157,220 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
           )}
 
           {showDateForm && targetFind && (
-            <form className="ak-date-form" onSubmit={handleSubmitDate}>
-              <div className="ak-form-row">
-                <label className="ak-field">
-                  <span>Lab code</span>
-                  <input value={labCode} onChange={(e) => setLabCode(e.target.value)} />
-                </label>
-                <label className="ak-field">
-                  <span>Raw measurement</span>
-                  <input value={rawMeasurement} onChange={(e) => setRawMeasurement(e.target.value)} />
-                </label>
-              </div>
-              <div className="ak-form-row">
-                <label className="ak-field">
-                  <span>Calibrated earliest</span>
-                  <input type="number" value={earliest} onChange={(e) => setEarliest(e.target.value)} />
-                </label>
-                <label className="ak-field">
-                  <span>Calibrated latest</span>
-                  <input type="number" value={latest} onChange={(e) => setLatest(e.target.value)} />
-                </label>
-              </div>
+            <form className="ak-date-form" onSubmit={handleSubmitDate} noValidate>
               <label className="ak-field">
-                <span>Supporting field note (optional if lab measurement provided)</span>
-                <select value={selectedNoteId} onChange={(e) => setSelectedNoteId(e.target.value)}>
-                  <option value="">Laboratory measurement only</option>
+                <span>Evidence source</span>
+                <select
+                  value={draft.evidenceSource}
+                  onChange={(e) =>
+                    setDraft((prev) => ({ ...prev, evidenceSource: e.target.value as SampleEvidenceSource }))
+                  }
+                >
+                  <option value="LAB_REPORT">Laboratory report (raw BP + calibrated intervals)</option>
+                  <option value="CALIBRATED_ESTIMATE">Calibrated or typological range (with field note)</option>
+                </select>
+              </label>
+
+              {draft.evidenceSource === 'LAB_REPORT' && (
+                <div className="ak-form-row">
+                  <label className="ak-field">
+                    <span>Lab code</span>
+                    <input
+                      placeholder="e.g. OxA-41209"
+                      value={draft.labCode}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, labCode: e.target.value }))}
+                    />
+                  </label>
+                  <label className="ak-field">
+                    <span>Raw measurement</span>
+                    <input
+                      placeholder="e.g. 905 +/- 18 BP"
+                      value={draft.rawMeasurement}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, rawMeasurement: e.target.value }))}
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div className="ak-form-row">
+                <label className="ak-field">
+                  <span>Calibration method</span>
+                  <input
+                    placeholder="e.g. OxCal 4.4"
+                    value={draft.calibrationMethod}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, calibrationMethod: e.target.value }))}
+                  />
+                </label>
+                <label className="ak-field">
+                  <span>Curve (optional)</span>
+                  <input
+                    placeholder="e.g. IntCal20"
+                    value={draft.calibrationCurve}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, calibrationCurve: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <div className="ak-form-row">
+                <label className="ak-field">
+                  <span>Confidence level</span>
+                  <input
+                    type="number"
+                    step="0.001"
+                    placeholder="e.g. 0.954"
+                    value={draft.confidenceLevel}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, confidenceLevel: e.target.value }))}
+                  />
+                </label>
+                <label className="ak-field">
+                  <span>Constraint type</span>
+                  <select
+                    value={draft.constraintType}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, constraintType: e.target.value as ConstraintType }))
+                    }
+                  >
+                    <option value="CONTAINED_WITHIN">Contained within</option>
+                    <option value="TPQ">Terminus post quem (TPQ)</option>
+                    <option value="TAQ">Terminus ante quem (TAQ)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="ak-form-row">
+                <label className="ak-field">
+                  <span>Lifecycle stage</span>
+                  <select
+                    value={draft.stage}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, stage: e.target.value as LifecycleStage }))}
+                  >
+                    <option value="FORMATION">Formation</option>
+                    <option value="USE">Use</option>
+                    <option value="CLOSURE">Closure</option>
+                  </select>
+                </label>
+                <label className="ak-field">
+                  <span>Association role</span>
+                  <select
+                    value={draft.associationRole}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, associationRole: e.target.value as AssociationRole }))
+                    }
+                  >
+                    <option value="PRIMARY_DEPOSITION">Primary deposition</option>
+                    <option value="CONSTRUCTION_MATERIAL">Construction material</option>
+                    <option value="USE_PHASE_DEPOSIT">Use-phase deposit</option>
+                    <option value="SEALING_HORIZON">Sealing horizon</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="ak-field">
+                <div className="ak-panel-head">
+                  <span>Calibrated intervals (ordered, disjoint)</span>
+                  <button type="button" className="ak-btn" onClick={addIntervalRow}>
+                    <Plus size={12} />
+                    Add interval
+                  </button>
+                </div>
+                {draft.intervals.map((row, idx) => (
+                  <div key={idx} className="ak-form-row" style={{ alignItems: 'flex-end' }}>
+                    <label className="ak-field">
+                      <span>Earliest</span>
+                      <input
+                        type="number"
+                        placeholder="Year"
+                        value={row.earliest}
+                        onChange={(e) => updateInterval(idx, 'earliest', e.target.value)}
+                      />
+                    </label>
+                    <label className="ak-field">
+                      <span>Latest</span>
+                      <input
+                        type="number"
+                        placeholder="Year"
+                        value={row.latest}
+                        onChange={(e) => updateInterval(idx, 'latest', e.target.value)}
+                      />
+                    </label>
+                    <label className="ak-field">
+                      <span>Prob.</span>
+                      <input
+                        type="number"
+                        step="0.001"
+                        placeholder="0.954"
+                        value={row.probability}
+                        onChange={(e) => updateInterval(idx, 'probability', e.target.value)}
+                      />
+                    </label>
+                    {draft.intervals.length > 1 && (
+                      <button
+                        type="button"
+                        className="ak-btn"
+                        aria-label={`Remove interval ${idx + 1}`}
+                        onClick={() => removeIntervalRow(idx)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <label className="ak-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={draft.isConservativeHull}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, isConservativeHull: e.target.checked }))}
+                />
+                <span>Certify interval span as a conservative hull admissible for temporal solving</span>
+              </label>
+
+              <label className="ak-field">
+                <span>
+                  Supporting field note ({draft.evidenceSource === 'LAB_REPORT' ? 'optional' : 'required'})
+                </span>
+                <select
+                  value={draft.noteId}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, noteId: e.target.value }))}
+                >
+                  <option value="">
+                    {draft.evidenceSource === 'LAB_REPORT' ? 'Laboratory measurement only' : 'Select field note'}
+                  </option>
                   {workspace.fieldNotes.map((n) => {
                     const ctx = workspace.contexts.find((c) => c.id === n.contextId);
                     const snippet = n.text.length > 48 ? `${n.text.slice(0, 48)}...` : n.text;
                     return (
                       <option key={n.id} value={n.id}>
-                        {ctx ? `[${ctx.code}] ` : ''}{n.author}: {snippet}
+                        {ctx ? `[${ctx.code}] ` : ''}
+                        {n.author}: {snippet}
                       </option>
                     );
                   })}
                 </select>
               </label>
-              {selectedNoteId && (
+
+              {draft.noteId && (
                 <label className="ak-field">
                   <span>Verbatim quote from selected note</span>
                   <input
-                    required
                     placeholder="Exact substring from the cited field note"
-                    value={noteQuote}
-                    onChange={(e) => setNoteQuote(e.target.value)}
+                    value={draft.noteQuote}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, noteQuote: e.target.value }))}
                   />
                 </label>
               )}
+
+              {validationErrors.length > 0 && (
+                <div className="ak-alert ak-alert-conflict">
+                  {validationErrors.map((err, i) => (
+                    <div key={i}>{err}</div>
+                  ))}
+                </div>
+              )}
+
               {addSample.error && <div className="ak-alert ak-alert-conflict">{addSample.error.message}</div>}
+
               <div className="ak-toolbar-group">
                 <button type="submit" className="ak-btn ak-btn-signal" disabled={addSample.isPending}>
                   {addSample.isPending ? 'Saving...' : 'Save date'}
@@ -212,4 +386,3 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
     </div>
   );
 }
-

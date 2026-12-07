@@ -247,6 +247,27 @@ class ExcavationAnalysisIT {
             QueryResult bounded = relateStore.executeReadOnlyCypher("MATCH (c:Context) RETURN c.id", Map.of(), 2);
             assertThat(bounded.rows()).hasSize(2);
             assertThat(bounded.truncated()).isTrue();
+
+            RelationClaim proposedUnbacked = new RelationClaim(
+                    "rel-prop-unbacked", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.PROPOSED,
+                    ConfidenceLevel.LOW, Optional.empty(), "", "E");
+            store.addRelationClaim("exc-site-a", proposedUnbacked);
+            assertThatThrownBy(() -> store.updateRelationClaimStatus("exc-site-a", "rel-prop-unbacked", ClaimStatus.ACCEPTED))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("supporting FieldNote");
+
+            DatedSample calOnlyForPromote = new DatedSample(
+                    "smp-cal-promote", "find-01", Optional.empty(), Optional.empty(), Optional.empty(),
+                    "TYPOLOGY", 1.0, List.of(new CalibratedInterval(1100, 1200, 1.0)), 1100, 1200, true);
+            AssociationClaim proposedUnbackedAssoc = new AssociationClaim(
+                    "assoc-prop-unbacked", "smp-cal-promote", "ctx-101", LifecycleStage.FORMATION,
+                    AssociationRole.PRIMARY_DEPOSITION, ConstraintType.TPQ, ClaimStatus.PROPOSED,
+                    ConfidenceLevel.LOW, Optional.empty(), "", "E");
+            store.addDatedSample("exc-site-a", calOnlyForPromote, proposedUnbackedAssoc);
+            assertThatThrownBy(() -> store.updateAssociationClaim(
+                    "exc-site-a", "assoc-prop-unbacked", ClaimStatus.ACCEPTED, AssociationRole.PRIMARY_DEPOSITION))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("laboratory measurement");
         }
     }
 
@@ -358,18 +379,18 @@ class ExcavationAnalysisIT {
                         Optional.of("IntCal20"), "OxCal 4.4", 0.954,
                         List.of(new CalibratedInterval(1155, 1225, 0.954)), 1155, 1225, true));
         List<RelationClaim> relations = List.of(
-                new RelationClaim("rel-01", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-01"), "", "M"),
-                new RelationClaim("rel-02", "ctx-103", "ctx-102", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-02"), "", "M"),
-                new RelationClaim("rel-03", "ctx-104", "ctx-103", RelationType.SEALS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "", "E"),
-                new RelationClaim("rel-04", "ctx-105", "ctx-104", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "", "E"),
-                new RelationClaim("rel-05", "ctx-202", "ctx-201", RelationType.FILLS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-04"), "", "E"),
-                new RelationClaim("rel-06", "ctx-203", "ctx-202", RelationType.SEALS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-04"), "", "E"),
+                new RelationClaim("rel-01", "ctx-102", "ctx-101", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-01"), "Wall rests on hearth", "M"),
+                new RelationClaim("rel-02", "ctx-103", "ctx-102", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-02"), "Root channels near coin F-04", "M"),
+                new RelationClaim("rel-03", "ctx-104", "ctx-103", RelationType.SEALS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "Charcoal seals C-103", "E"),
+                new RelationClaim("rel-04", "ctx-105", "ctx-104", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "Charcoal seals C-103", "E"),
+                new RelationClaim("rel-05", "ctx-202", "ctx-201", RelationType.FILLS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-04"), "Charred grain S-09 in situ", "E"),
+                new RelationClaim("rel-06", "ctx-203", "ctx-202", RelationType.SEALS, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-04"), "Charred grain S-09 in situ", "E"),
                 new RelationClaim("rel-theory-a", "ctx-104", "ctx-202", RelationType.SEALS, ClaimStatus.PROPOSED, ConfidenceLevel.MEDIUM, Optional.of("note-03"), "", "M"),
                 new RelationClaim("rel-theory-b", "ctx-202", "ctx-104", RelationType.ABOVE, ClaimStatus.PROPOSED, ConfidenceLevel.MEDIUM, Optional.of("note-04"), "", "E"));
         List<AssociationClaim> associations = List.of(
-                new AssociationClaim("assoc-01", "smp-01", "ctx-101", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-01"), "", "M"),
-                new AssociationClaim("assoc-04", "smp-04", "ctx-103", LifecycleStage.USE, AssociationRole.USE_PHASE_DEPOSIT, ConstraintType.TPQ, ClaimStatus.PROPOSED, ConfidenceLevel.LOW, Optional.of("note-02"), "", "M"),
-                new AssociationClaim("assoc-05", "smp-05", "ctx-104", LifecycleStage.FORMATION, AssociationRole.SEALING_HORIZON, ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "", "E"));
+                new AssociationClaim("assoc-01", "smp-01", "ctx-101", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-01"), "Wall rests on hearth", "M"),
+                new AssociationClaim("assoc-04", "smp-04", "ctx-103", LifecycleStage.USE, AssociationRole.USE_PHASE_DEPOSIT, ConstraintType.TPQ, ClaimStatus.PROPOSED, ConfidenceLevel.LOW, Optional.of("note-02"), "Root channels near coin F-04", "M"),
+                new AssociationClaim("assoc-05", "smp-05", "ctx-104", LifecycleStage.FORMATION, AssociationRole.SEALING_HORIZON, ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.of("note-03"), "Charcoal seals C-103", "E"));
         List<Interpretation> interpretations = List.of(
                 new Interpretation("interp-a", "Theory A", "Pre-destruction ditch", "site-phasing", List.of("rel-theory-a"), List.of()),
                 new Interpretation("interp-b", "Theory B", "Post-destruction ditch", "site-phasing", List.of("rel-theory-b"), List.of()));

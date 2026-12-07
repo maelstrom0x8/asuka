@@ -1,6 +1,7 @@
 package com.iohaus.asuka.io;
 
 import com.iohaus.asuka.engine.BoundsComputer;
+import com.iohaus.asuka.excavation.ClaimProvenanceValidator;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
 import com.iohaus.asuka.excavation.Context;
@@ -168,6 +169,12 @@ public final class HmdpImporter {
                 }
                 relations.add(claim);
             }
+        }
+
+        try {
+            ClaimProvenanceValidator.validateSnapshot(notes, List.of(), relations, List.of());
+        } catch (IllegalArgumentException e) {
+            throw new ImportException(e.getMessage(), e);
         }
 
         ExcavationRecord excavation = new ExcavationRecord(name, title, name.toUpperCase(), "HMDP", license);

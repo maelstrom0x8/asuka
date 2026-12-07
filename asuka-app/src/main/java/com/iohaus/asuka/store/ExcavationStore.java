@@ -4,6 +4,7 @@ import ai.relatedb.Database;
 import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.AssociationRole;
 import com.iohaus.asuka.excavation.CalibratedInterval;
+import com.iohaus.asuka.excavation.ClaimProvenanceValidator;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
 import com.iohaus.asuka.excavation.ConstraintType;
@@ -39,6 +40,11 @@ public final class ExcavationStore {
 
     public void saveExcavation(ExcavationSnapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
+        ClaimProvenanceValidator.validateSnapshot(
+                snapshot.fieldNotes(),
+                snapshot.datedSamples(),
+                snapshot.relationClaims(),
+                snapshot.associationClaims());
         relateStore.writeTransaction(conn -> {
             ExcavationRecord exc = snapshot.excavation();
             String excId = exc.id();
@@ -378,16 +384,53 @@ public final class ExcavationStore {
         }
         Objects.requireNonNull(newStatus, "newStatus must not be null");
         relateStore.writeTransaction(conn -> {
-            Database.Result res = conn.query(
+            Database.Result existing = conn.query(
+                    """
+                    MATCH (r:RelationClaim {id: $id, excavationId: $excId})-[:FROM_CONTEXT]->(fromCtx:Context),
+                          (r)-[:TO_CONTEXT]->(toCtx:Context)
+                    OPTIONAL MATCH (r)-[:CITES_NOTE]->(n:FieldNote {excavationId: $excId})
+                    OPTIONAL MATCH (c:Context {excavationId: $excId})-[:HAS_NOTE]->(n)
+                    RETURN fromCtx.id, toCtx.id, r.relationType, r.confidence, r.sourceQuote, r.recordedBy,
+                           n.id, c.id, n.author, n.recordedAt, n.text
+                    LIMIT 1
+                    """,
+                    Map.of("excId", excavationId, "id", claimId));
+            if (existing.rows().isEmpty()) {
+                throw new StoreException("RelationClaim not found: " + claimId);
+            }
+            if (newStatus == ClaimStatus.ACCEPTED) {
+                List<Object> row = existing.rows().getFirst();
+                Optional<String> noteId = optionalNonBlank(row.get(6));
+                Map<String, FieldNote> notesById = new LinkedHashMap<>();
+                if (noteId.isPresent()) {
+                    notesById.put(
+                            noteId.get(),
+                            new FieldNote(
+                                    noteId.get(),
+                                    asString(row.get(7)),
+                                    asString(row.get(8)),
+                                    asString(row.get(9)),
+                                    asString(row.get(10))));
+                }
+                RelationClaim promoted = new RelationClaim(
+                        claimId,
+                        asString(row.get(0)),
+                        asString(row.get(1)),
+                        RelationType.valueOf(asString(row.get(2))),
+                        newStatus,
+                        ConfidenceLevel.valueOf(asString(row.get(3))),
+                        noteId,
+                        asString(row.get(4)),
+                        asString(row.get(5)));
+                ClaimProvenanceValidator.validateRelation(promoted, notesById);
+            }
+            conn.query(
                     """
                     MATCH (r:RelationClaim {id: $id, excavationId: $excId})
                     SET r.status = $status
                     RETURN r.id
                     """,
                     Map.of("excId", excavationId, "id", claimId, "status", newStatus.name()));
-            if (res.rows().isEmpty()) {
-                throw new StoreException("RelationClaim not found: " + claimId);
-            }
             return null;
         });
     }
@@ -412,16 +455,71 @@ public final class ExcavationStore {
         Objects.requireNonNull(newStatus, "newStatus must not be null");
         Objects.requireNonNull(newRole, "newRole must not be null");
         relateStore.writeTransaction(conn -> {
-            Database.Result res = conn.query(
+            Database.Result existing = conn.query(
+                    """
+                    MATCH (s:DatedSample {excavationId: $excId})-[:HAS_ASSOCIATION]->(a:AssociationClaim {id: $id, excavationId: $excId})
+                          -[:CONSTRAINS_EVENT]->(ev:LifecycleEvent {excavationId: $excId})<-[:HAS_EVENT]-(c:Context {excavationId: $excId})
+                    MATCH (f:Find {excavationId: $excId})-[:HAS_SAMPLE]->(s)
+                    OPTIONAL MATCH (a)-[:CITES_NOTE]->(n:FieldNote {excavationId: $excId})
+                    OPTIONAL MATCH (nc:Context {excavationId: $excId})-[:HAS_NOTE]->(n)
+                    RETURN s.id, f.id, s.labCode, s.rawMeasurement, s.calibrationCurve,
+                           s.calibrationMethod, s.confidenceLevel, s.calibratedIntervalsJson,
+                           s.hullEarliest, s.hullLatest, s.isConservativeHull,
+                           c.id, ev.stage, a.constraintType, a.confidence, a.sourceQuote, a.recordedBy,
+                           n.id, nc.id, n.author, n.recordedAt, n.text
+                    LIMIT 1
+                    """,
+                    Map.of("excId", excavationId, "id", claimId));
+            if (existing.rows().isEmpty()) {
+                throw new StoreException("AssociationClaim not found: " + claimId);
+            }
+            List<Object> row = existing.rows().getFirst();
+            List<CalibratedInterval> intervals = jsonMapper.readValue(asString(row.get(7)), INTERVAL_LIST_TYPE);
+            DatedSample sample = new DatedSample(
+                    asString(row.get(0)),
+                    asString(row.get(1)),
+                    optionalNonBlank(row.get(2)),
+                    optionalNonBlank(row.get(3)),
+                    optionalNonBlank(row.get(4)),
+                    asString(row.get(5)),
+                    asDouble(row.get(6)),
+                    intervals,
+                    asLong(row.get(8)),
+                    asLong(row.get(9)),
+                    asBoolean(row.get(10)));
+            Optional<String> noteId = optionalNonBlank(row.get(17));
+            Map<String, FieldNote> notesById = new LinkedHashMap<>();
+            if (noteId.isPresent()) {
+                notesById.put(
+                        noteId.get(),
+                        new FieldNote(
+                                noteId.get(),
+                                asString(row.get(18)),
+                                asString(row.get(19)),
+                                asString(row.get(20)),
+                                asString(row.get(21))));
+            }
+            AssociationClaim updated = new AssociationClaim(
+                    claimId,
+                    sample.id(),
+                    asString(row.get(11)),
+                    LifecycleStage.valueOf(asString(row.get(12))),
+                    newRole,
+                    ConstraintType.valueOf(asString(row.get(13))),
+                    newStatus,
+                    ConfidenceLevel.valueOf(asString(row.get(14))),
+                    noteId,
+                    asString(row.get(15)),
+                    asString(row.get(16)));
+            ClaimProvenanceValidator.validateAssociation(updated, sample, notesById);
+
+            conn.query(
                     """
                     MATCH (a:AssociationClaim {id: $id, excavationId: $excId})
                     SET a.status = $status, a.associationRole = $role
                     RETURN a.id
                     """,
                     Map.of("excId", excavationId, "id", claimId, "status", newStatus.name(), "role", newRole.name()));
-            if (res.rows().isEmpty()) {
-                throw new StoreException("AssociationClaim not found: " + claimId);
-            }
             return null;
         });
     }

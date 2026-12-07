@@ -4,6 +4,7 @@ import com.iohaus.asuka.engine.BoundsComputer;
 import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.AssociationRole;
 import com.iohaus.asuka.excavation.CalibratedInterval;
+import com.iohaus.asuka.excavation.ClaimProvenanceValidator;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
 import com.iohaus.asuka.excavation.ConstraintType;
@@ -285,6 +286,12 @@ public final class PhaserJsonImporter {
                     optionalText(n, "hypothesisGroup", "default"),
                     assumedRels,
                     assumedAssocs));
+        }
+
+        try {
+            ClaimProvenanceValidator.validateSnapshot(fieldNotes, samples, relations, associations);
+        } catch (IllegalArgumentException e) {
+            throw new ImportException(e.getMessage(), e);
         }
 
         return new ExcavationSnapshot(

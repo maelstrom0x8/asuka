@@ -54,9 +54,12 @@ class ImportersAndExporterTest {
                     {"id": "c1", "code": "C1", "trench": "T1", "contextType": "DEPOSIT"},
                     {"id": "c2", "code": "C2", "trench": "T1", "contextType": "DEPOSIT"}
                   ],
+                  "fieldNotes": [
+                    {"id": "n1", "contextId": "c1", "author": "E", "recordedAt": "2026-06-15T10:00:00Z", "text": "C1 overlies C2 and C2 overlies C1 in contradictory field sheets"}
+                  ],
                   "relationClaims": [
-                    {"id": "r1", "fromContextId": "c1", "toContextId": "c2", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH"},
-                    {"id": "r2", "fromContextId": "c2", "toContextId": "c1", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH"}
+                    {"id": "r1", "fromContextId": "c1", "toContextId": "c2", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "n1", "sourceQuote": "C1 overlies C2"},
+                    {"id": "r2", "fromContextId": "c2", "toContextId": "c1", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "n1", "sourceQuote": "C2 overlies C1"}
                   ]
                 }
                 """;
@@ -77,6 +80,7 @@ class ImportersAndExporterTest {
                   "licenses": [{"name": "CC0-1.0"}],
                   "resources": [
                     {"name": "contexts", "path": "contexts.csv"},
+                    {"name": "notes", "path": "notes.csv"},
                     {"name": "relations", "path": "relations.csv"}
                   ]
                 }
@@ -86,9 +90,13 @@ class ImportersAndExporterTest {
                 c1,C-1,T1,DEPOSIT,"Lower clay, clean"
                 c2,C-2,T1,DEPOSIT,Upper floor
                 """);
+        Files.writeString(pkg.resolve("notes.csv"), """
+                id,contextId,author,recordedAt,text
+                n1,c2,E. Lindholm,2026-06-15T10:00:00Z,"C-2 overlies C-1 cleanly across trench"
+                """);
         Files.writeString(pkg.resolve("relations.csv"), """
-                id,fromContextId,toContextId,relationType,status,confidence,sourceQuote,recordedBy
-                r1,c2,c1,ABOVE,ACCEPTED,HIGH,"C-2 overlies C-1",E. Lindholm
+                id,fromContextId,toContextId,relationType,status,confidence,noteId,sourceQuote,recordedBy
+                r1,c2,c1,ABOVE,ACCEPTED,HIGH,n1,"C-2 overlies C-1",E. Lindholm
                 """);
 
         HmdpImporter importer = new HmdpImporter(jsonMapper);
@@ -284,5 +292,58 @@ class ImportersAndExporterTest {
         assertThatThrownBy(() -> importer.parseBytes(payload))
                 .isInstanceOf(ImportException.class)
                 .hasMessageContaining("analytical limit");
+    }
+
+    @Test
+    void importersRejectAcceptedClaimsWithMissingOrNonVerbatimProvenance() throws Exception {
+        PhaserJsonImporter phaserImporter = new PhaserJsonImporter(jsonMapper);
+        String fabricatedPhaser = """
+                {
+                  "excavation": {"id": "exc-bad-prov", "name": "Bad Provenance"},
+                  "contexts": [
+                    {"id": "c1", "code": "C1", "trench": "T1", "contextType": "DEPOSIT"},
+                    {"id": "c2", "code": "C2", "trench": "T1", "contextType": "DEPOSIT"}
+                  ],
+                  "fieldNotes": [
+                    {"id": "n1", "contextId": "c1", "author": "E", "recordedAt": "2026-06-15T10:00:00Z", "text": "Clean clay deposit"}
+                  ],
+                  "relationClaims": [
+                    {"id": "r1", "fromContextId": "c2", "toContextId": "c1", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "n1", "sourceQuote": "fabricated quote"}
+                  ]
+                }
+                """;
+        assertThatThrownBy(() -> phaserImporter.parseBytes(fabricatedPhaser.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("verbatim substring");
+
+        Path badHmdp = tempDir.resolve("hmdp-bad-prov");
+        Files.createDirectories(badHmdp);
+        Files.writeString(badHmdp.resolve("datapackage.json"), """
+                {
+                  "name": "bad-hmdp",
+                  "resources": [
+                    {"name": "contexts", "path": "contexts.csv"},
+                    {"name": "notes", "path": "notes.csv"},
+                    {"name": "relations", "path": "relations.csv"}
+                  ]
+                }
+                """);
+        Files.writeString(badHmdp.resolve("contexts.csv"), """
+                id,code,trench,contextType,description
+                c1,C-1,T1,DEPOSIT,lower
+                c2,C-2,T1,DEPOSIT,upper
+                """);
+        Files.writeString(badHmdp.resolve("notes.csv"), """
+                id,contextId,author,recordedAt,text
+                n1,c2,E,2026-06-15T10:00:00Z,"Clean clay deposit"
+                """);
+        Files.writeString(badHmdp.resolve("relations.csv"), """
+                id,fromContextId,toContextId,relationType,status,confidence,noteId,sourceQuote,recordedBy
+                r1,c2,c1,ABOVE,ACCEPTED,HIGH,n1,"not in note",E
+                """);
+        HmdpImporter hmdpImporter = new HmdpImporter(jsonMapper);
+        assertThatThrownBy(() -> hmdpImporter.parsePackage(badHmdp))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("verbatim substring");
     }
 }
