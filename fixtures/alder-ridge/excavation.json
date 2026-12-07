@@ -1,0 +1,135 @@
+{
+  "excavation": {
+    "id": "exc-alder-ridge",
+    "name": "Alder Ridge Settlement",
+    "siteCode": "AR-2026",
+    "sourceFormat": "PHASER_JSON",
+    "license": "CC0-1.0"
+  },
+  "contexts": [
+    { "id": "ctx-101", "code": "C-101", "trench": "T1", "contextType": "DEPOSIT", "description": "Basal hearth clay floor" },
+    { "id": "ctx-102", "code": "C-102", "trench": "T1", "contextType": "STRUCTURE", "description": "Primary timber-laced foundation wall" },
+    { "id": "ctx-103", "code": "C-103", "trench": "T1", "contextType": "DEPOSIT", "description": "Occupation floor over foundation" },
+    { "id": "ctx-104", "code": "C-104", "trench": "T1", "contextType": "DEPOSIT", "description": "Destruction charcoal lens sealing occupation" },
+    { "id": "ctx-105", "code": "C-105", "trench": "T1", "contextType": "DEPOSIT", "description": "Post-destruction levelling rubble" },
+    { "id": "ctx-201", "code": "C-201", "trench": "T2", "contextType": "CUT", "description": "Boundary ditch cut" },
+    { "id": "ctx-202", "code": "C-202", "trench": "T2", "contextType": "FILL", "description": "Primary organic ditch fill" },
+    { "id": "ctx-203", "code": "C-203", "trench": "T2", "contextType": "DEPOSIT", "description": "Upper cobbled yard sealing ditch" }
+  ],
+  "fieldNotes": [
+    {
+      "id": "note-01",
+      "contextId": "ctx-102",
+      "author": "M. Okafor",
+      "recordedAt": "2026-06-12T09:15:00Z",
+      "text": "Foundation footing C-102 rests directly on hearth clay C-101 with clean horizontal interface."
+    },
+    {
+      "id": "note-02",
+      "contextId": "ctx-103",
+      "author": "M. Okafor",
+      "recordedAt": "2026-06-13T11:40:00Z",
+      "text": "Occupation floor C-103 abuts and overlies C-102. Root channels and animal burrows observed near the north baulk where copper coin F-04 was recovered."
+    },
+    {
+      "id": "note-03",
+      "contextId": "ctx-104",
+      "author": "E. Lindholm",
+      "recordedAt": "2026-06-14T15:05:00Z",
+      "text": "Charcoal horizon C-104 cleanly seals occupation floor C-103 across the entire trench."
+    },
+    {
+      "id": "note-04",
+      "contextId": "ctx-202",
+      "author": "E. Lindholm",
+      "recordedAt": "2026-06-15T10:20:00Z",
+      "text": "Charred grain cluster F-09 recovered in situ at base of primary fill C-202 inside cut C-201; suitable for AMS radiocarbon dating."
+    }
+  ],
+  "finds": [
+    { "id": "find-01", "contextId": "ctx-101", "code": "F-01", "material": "CHARCOAL", "isDatable": true, "notes": "Short-lived hazel twig from basal hearth" },
+    { "id": "find-04", "contextId": "ctx-103", "code": "F-04", "material": "COIN", "isDatable": true, "notes": "Late copper penny minted 1265 CE found near north baulk root channel" },
+    { "id": "find-05", "contextId": "ctx-104", "code": "F-05", "material": "CHARCOAL", "isDatable": true, "notes": "Burnt roofing reed from destruction seal" },
+    { "id": "find-09", "contextId": "ctx-202", "code": "S-09", "material": "GRAIN", "isDatable": true, "notes": "Undated charred barley cluster in primary ditch fill" }
+  ],
+  "datedSamples": [
+    {
+      "id": "smp-01",
+      "findId": "find-01",
+      "labCode": "OxA-41201",
+      "rawMeasurement": "945 +/- 22 BP",
+      "calibrationCurve": "IntCal20",
+      "calibrationMethod": "OxCal 4.4",
+      "confidenceLevel": 0.954,
+      "calibratedIntervals": [
+        { "earliest": 1030, "latest": 1155, "probability": 0.954 }
+      ],
+      "hullEarliest": 1030,
+      "hullLatest": 1155,
+      "isConservativeHull": true
+    },
+    {
+      "id": "smp-04",
+      "findId": "find-04",
+      "labCode": null,
+      "rawMeasurement": null,
+      "calibrationCurve": null,
+      "calibrationMethod": "NUMISMATIC_TYPOLOGY",
+      "confidenceLevel": 1.0,
+      "calibratedIntervals": [
+        { "earliest": 1265, "latest": 1290, "probability": 1.0 }
+      ],
+      "hullEarliest": 1265,
+      "hullLatest": 1290,
+      "isConservativeHull": true
+    },
+    {
+      "id": "smp-05",
+      "findId": "find-05",
+      "labCode": "OxA-41205",
+      "rawMeasurement": "860 +/- 20 BP",
+      "calibrationCurve": "IntCal20",
+      "calibrationMethod": "OxCal 4.4",
+      "confidenceLevel": 0.954,
+      "calibratedIntervals": [
+        { "earliest": 1155, "latest": 1225, "probability": 0.954 }
+      ],
+      "hullEarliest": 1155,
+      "hullLatest": 1225,
+      "isConservativeHull": true
+    }
+  ],
+  "relationClaims": [
+    { "id": "rel-01", "fromContextId": "ctx-102", "toContextId": "ctx-101", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-01", "sourceQuote": "Foundation footing C-102 rests directly on hearth clay C-101", "recordedBy": "M. Okafor" },
+    { "id": "rel-02", "fromContextId": "ctx-103", "toContextId": "ctx-102", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-02", "sourceQuote": "Occupation floor C-103 abuts and overlies C-102", "recordedBy": "M. Okafor" },
+    { "id": "rel-03", "fromContextId": "ctx-104", "toContextId": "ctx-103", "relationType": "SEALS", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-03", "sourceQuote": "Charcoal horizon C-104 cleanly seals occupation floor C-103", "recordedBy": "E. Lindholm" },
+    { "id": "rel-04", "fromContextId": "ctx-105", "toContextId": "ctx-104", "relationType": "ABOVE", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-03", "sourceQuote": "Post-destruction levelling rubble overlies C-104", "recordedBy": "E. Lindholm" },
+    { "id": "rel-05", "fromContextId": "ctx-202", "toContextId": "ctx-201", "relationType": "FILLS", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-04", "sourceQuote": "primary fill C-202 inside cut C-201", "recordedBy": "E. Lindholm" },
+    { "id": "rel-06", "fromContextId": "ctx-203", "toContextId": "ctx-202", "relationType": "SEALS", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-04", "sourceQuote": "Upper cobbled yard seals ditch fill C-202", "recordedBy": "E. Lindholm" },
+    { "id": "rel-theory-a", "fromContextId": "ctx-104", "toContextId": "ctx-202", "relationType": "SEALS", "status": "PROPOSED", "confidence": "MEDIUM", "noteId": "note-03", "sourceQuote": "Theory A: ditch fill C-202 closed before destruction C-104", "recordedBy": "M. Okafor" },
+    { "id": "rel-theory-b", "fromContextId": "ctx-202", "toContextId": "ctx-104", "relationType": "ABOVE", "status": "PROPOSED", "confidence": "MEDIUM", "noteId": "note-04", "sourceQuote": "Theory B: ditch fill C-202 post-dates destruction horizon C-104", "recordedBy": "E. Lindholm" }
+  ],
+  "associationClaims": [
+    { "id": "assoc-01", "sampleId": "smp-01", "contextId": "ctx-101", "stage": "FORMATION", "associationRole": "PRIMARY_DEPOSITION", "constraintType": "CONTAINED_WITHIN", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-01", "sourceQuote": "Short-lived hazel twig from basal hearth", "recordedBy": "M. Okafor" },
+    { "id": "assoc-04", "sampleId": "smp-04", "contextId": "ctx-103", "stage": "USE", "associationRole": "USE_PHASE_DEPOSIT", "constraintType": "TPQ", "status": "PROPOSED", "confidence": "LOW", "noteId": "note-02", "sourceQuote": "Root channels and animal burrows observed near the north baulk where copper coin F-04 was recovered", "recordedBy": "M. Okafor" },
+    { "id": "assoc-05", "sampleId": "smp-05", "contextId": "ctx-104", "stage": "FORMATION", "associationRole": "SEALING_HORIZON", "constraintType": "CONTAINED_WITHIN", "status": "ACCEPTED", "confidence": "HIGH", "noteId": "note-03", "sourceQuote": "Charcoal horizon C-104 cleanly seals occupation floor C-103", "recordedBy": "E. Lindholm" }
+  ],
+  "interpretations": [
+    {
+      "id": "interp-a",
+      "name": "Theory A: Pre-Destruction Ditch",
+      "summary": "Boundary ditch C-201/C-202 operated and closed before the C-104 fire horizon (pre-1225 CE).",
+      "hypothesisGroup": "site-phasing",
+      "assumedRelationIds": ["rel-theory-a"],
+      "assumedAssociationIds": []
+    },
+    {
+      "id": "interp-b",
+      "name": "Theory B: Post-Destruction Ditch",
+      "summary": "Boundary ditch C-201/C-202 was cut and filled after the C-104 destruction horizon (post-1155 CE).",
+      "hypothesisGroup": "site-phasing",
+      "assumedRelationIds": ["rel-theory-b"],
+      "assumedAssociationIds": []
+    }
+  ]
+}

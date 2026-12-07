@@ -12,7 +12,6 @@ buildNumber.properties
 .project
 .classpath
 *.md
-fixtures
 !README.md
 asuka-console/node_modules
 # Visual Studio Code
