@@ -137,12 +137,20 @@ export interface ImpliedBound {
   widthYears: number;
 }
 
+export interface ConflictWitnessEdge {
+  fromVertex: string;
+  toVertex: string;
+  weight: number;
+  provenance: ProvenanceRef;
+}
+
 export interface ConflictSet {
   id: string;
   minimality: ConflictMinimality;
   kind: ConflictKind;
   involvedClaims: ProvenanceRef[];
   summary: string;
+  witnessCycle?: ConflictWitnessEdge[];
 }
 
 export interface InterpretationOutcome {
@@ -178,6 +186,7 @@ export interface AnalysisRunSummary {
   isFeasible: boolean;
   algorithmVersion: string;
   supersedesRunId: string | null;
+  inputFingerprint?: string;
 }
 
 export interface AnalysisRunResult {

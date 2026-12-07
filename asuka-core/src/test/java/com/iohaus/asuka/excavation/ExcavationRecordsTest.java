@@ -62,6 +62,49 @@ class ExcavationRecordsTest {
                 1050,
                 1150,
                 true)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> new DatedSample(
+                "smp-unordered",
+                "find-1",
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                "OxCal 4.4",
+                0.954,
+                List.of(
+                        new CalibratedInterval(1100, 1150, 0.454),
+                        new CalibratedInterval(1020, 1080, 0.500)),
+                1020,
+                1150,
+                true)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> new DatedSample(
+                "smp-overlap",
+                "find-1",
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                "OxCal 4.4",
+                0.954,
+                List.of(
+                        new CalibratedInterval(1020, 1100, 0.454),
+                        new CalibratedInterval(1090, 1150, 0.500)),
+                1020,
+                1150,
+                true)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> new DatedSample(
+                "smp-prob-mismatch",
+                "find-1",
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                "OxCal 4.4",
+                0.954,
+                List.of(new CalibratedInterval(1020, 1150, 0.50)),
+                1020,
+                1150,
+                true)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

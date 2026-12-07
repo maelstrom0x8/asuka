@@ -151,7 +151,7 @@ public final class ExcavationResource {
                 optionalNonBlank(request.noteId()),
                 request.sourceQuote() == null ? "" : request.sourceQuote().trim(),
                 request.recordedBy() == null ? "" : request.recordedBy().trim());
-        excavationStore.addRelationClaim(claim);
+        excavationStore.addRelationClaim(id, claim);
         return excavationAnalysis.run(id, "Added relation " + type.name(), StnProtocol.DEFAULT);
     }
 
@@ -167,7 +167,7 @@ public final class ExcavationResource {
         String noteId = "note-" + UUID.randomUUID().toString().substring(0, 8);
         String author = (request.author() == null || request.author().isBlank()) ? "Field Archaeologist" : request.author().trim();
         FieldNote note = new FieldNote(noteId, request.contextId(), author, Instant.now().toString(), request.text().trim());
-        excavationStore.addFieldNote(note);
+        excavationStore.addFieldNote(id, note);
         return note;
     }
 
@@ -175,7 +175,11 @@ public final class ExcavationResource {
     public ApiPayloads.ExcavationWorkspaceResponse getExcavation(@PathVariable String id) {
         ExcavationSnapshot snapshot = excavationStore.loadExcavation(id)
                 .orElseThrow(() -> new StoreException("Excavation not found: " + id));
-        AnalysisRunResult latest = excavationAnalysis.evaluateInMemory(snapshot, "Workspace view", StnProtocol.DEFAULT);
+        String currentFingerprint = excavationAnalysis.computeInputFingerprint(snapshot, StnProtocol.DEFAULT);
+        Optional<AnalysisRunResult> persisted = analysisRunStore.loadLatestRun(id);
+        AnalysisRunResult latest = persisted
+                .filter(r -> currentFingerprint.equals(r.run().inputFingerprint()))
+                .orElseGet(() -> excavationAnalysis.evaluateInMemory(snapshot, "Workspace view", StnProtocol.DEFAULT));
         List<AnalysisRunSummary> runs = analysisRunStore.listRuns(id);
         List<PrecedenceEdge> reducedEdges = computeReducedMatrix(snapshot);
 
@@ -260,7 +264,7 @@ public final class ExcavationResource {
                 optionalNonBlank(request.noteId()),
                 request.sourceQuote() == null ? "" : request.sourceQuote(),
                 request.recordedBy() == null ? "" : request.recordedBy());
-        excavationStore.addDatedSample(sample, association);
+        excavationStore.addDatedSample(excavationId, sample, association);
         return excavationAnalysis.run(excavationId, "Add dated sample " + sampleId, StnProtocol.DEFAULT);
     }
 

@@ -1,8 +1,11 @@
 package com.iohaus.asuka.engine;
 
 import com.iohaus.asuka.excavation.AssociationClaim;
+import com.iohaus.asuka.excavation.AssociationRole;
+import com.iohaus.asuka.excavation.CalibratedInterval;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
+import com.iohaus.asuka.excavation.ConstraintType;
 import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.DatedSample;
 import com.iohaus.asuka.excavation.Find;
@@ -25,9 +28,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 public final class NextInvestigationRanker {
+
+    private static final String HYPOTHETICAL_SAMPLE_PREFIX = "hyp-smp-";
+    private static final String HYPOTHETICAL_ASSOC_PREFIX = "hyp-assoc-";
 
     private final InterpretationEvaluator evaluator;
 
@@ -55,23 +62,35 @@ public final class NextInvestigationRanker {
         Objects.requireNonNull(protocol, "protocol must not be null");
         Objects.requireNonNull(explicitOutcomeWeights, "explicitOutcomeWeights must not be null");
 
-        List<InterpretationOutcome> surviving = currentOutcomes.stream()
-                .filter(o -> o.status() == InterpretationStatus.CONSISTENT_WITH_EVIDENCE)
-                .sorted(Comparator.comparing(InterpretationOutcome::interpretationId))
-                .toList();
+        Map<String, InterpretationOutcome> outcomeById = new HashMap<>();
+        for (InterpretationOutcome outcome : currentOutcomes) {
+            outcomeById.put(outcome.interpretationId(), outcome);
+        }
 
-        if (surviving.size() < 2) {
+        Map<String, List<Interpretation>> groups = new TreeMap<>();
+        for (Interpretation interpretation : interpretations) {
+            InterpretationOutcome outcome = outcomeById.get(interpretation.id());
+            if (outcome != null && isLive(outcome.status())) {
+                groups.computeIfAbsent(interpretation.hypothesisGroup(), k -> new ArrayList<>()).add(interpretation);
+            }
+        }
+
+        List<List<Interpretation>> activeGroups = new ArrayList<>();
+        for (List<Interpretation> group : groups.values()) {
+            if (group.size() >= 2) {
+                group.sort(Comparator.comparing(Interpretation::id));
+                activeGroups.add(List.copyOf(group));
+            }
+        }
+
+        if (activeGroups.isEmpty()) {
             return List.of();
         }
 
-        Set<String> survivingIds = new HashSet<>();
-        for (InterpretationOutcome outcome : surviving) {
-            survivingIds.add(outcome.interpretationId());
+        Set<String> datedFindIds = new HashSet<>();
+        for (DatedSample sample : datedSamples) {
+            datedFindIds.add(sample.findId());
         }
-        List<Interpretation> liveInterpretations = interpretations.stream()
-                .filter(h -> survivingIds.contains(h.id()))
-                .sorted(Comparator.comparing(Interpretation::id))
-                .toList();
 
         Set<String> directlyDatedContexts = new HashSet<>();
         for (AssociationClaim claim : associationClaims) {
@@ -84,12 +103,34 @@ public final class NextInvestigationRanker {
 
         List<Find> datableFinds = finds.stream()
                 .filter(Find::isDatable)
+                .filter(f -> !datedFindIds.contains(f.id()))
                 .filter(f -> !directlyDatedContexts.contains(f.contextId()))
                 .sorted(Comparator.comparing(Find::id))
                 .toList();
 
         for (Find find : datableFinds) {
-            candidates.add(evaluateDatableFind(find, surviving, explicitOutcomeWeights.get(find.id())));
+            InvestigationCandidate best = null;
+            for (List<Interpretation> group : activeGroups) {
+                List<InterpretationOutcome> groupOutcomes = group.stream()
+                        .map(h -> outcomeById.get(h.id()))
+                        .toList();
+                InvestigationCandidate candidate = evaluateDatableFind(
+                        find,
+                        contexts,
+                        relationClaims,
+                        associationClaims,
+                        datedSamples,
+                        group,
+                        groupOutcomes,
+                        protocol,
+                        explicitOutcomeWeights.get(find.id()));
+                if (best == null || compareCandidates(candidate, best) < 0) {
+                    best = candidate;
+                }
+            }
+            if (best != null) {
+                candidates.add(best);
+            }
         }
 
         List<RelationClaim> contestedClaims = relationClaims.stream()
@@ -98,102 +139,208 @@ public final class NextInvestigationRanker {
                 .toList();
 
         for (RelationClaim claim : contestedClaims) {
-            candidates.add(evaluateContestedClaim(
-                    claim,
-                    contexts,
-                    relationClaims,
-                    associationClaims,
-                    datedSamples,
-                    liveInterpretations,
-                    protocol,
-                    explicitOutcomeWeights.get(claim.id())));
+            InvestigationCandidate best = null;
+            for (List<Interpretation> group : activeGroups) {
+                InvestigationCandidate candidate = evaluateContestedClaim(
+                        claim,
+                        contexts,
+                        relationClaims,
+                        associationClaims,
+                        datedSamples,
+                        group,
+                        protocol,
+                        explicitOutcomeWeights.get(claim.id()));
+                if (best == null || compareCandidates(candidate, best) < 0) {
+                    best = candidate;
+                }
+            }
+            if (best != null) {
+                candidates.add(best);
+            }
         }
 
-        candidates.sort(Comparator.comparingInt(InvestigationCandidate::minEliminated).reversed()
-                .thenComparing(Comparator.comparingDouble(InvestigationCandidate::avgEliminated).reversed())
-                .thenComparing(InvestigationCandidate::targetId));
-
+        candidates.sort(NextInvestigationRanker::compareCandidates);
         return List.copyOf(candidates);
     }
 
     private InvestigationCandidate evaluateDatableFind(
             Find find,
-            List<InterpretationOutcome> surviving,
+            List<Context> contexts,
+            List<RelationClaim> relationClaims,
+            List<AssociationClaim> associationClaims,
+            List<DatedSample> datedSamples,
+            List<Interpretation> groupInterpretations,
+            List<InterpretationOutcome> groupOutcomes,
+            StnProtocol protocol,
             List<Double> weights) {
-        Map<String, ImpliedBound> boundByInterp = new HashMap<>();
         TreeSet<Long> breakpoints = new TreeSet<>();
 
-        for (InterpretationOutcome outcome : surviving) {
+        for (InterpretationOutcome outcome : groupOutcomes) {
             ImpliedBound bound = outcome.impliedBounds().stream()
                     .filter(b -> b.contextId().equals(find.contextId()) && b.stage() == LifecycleStage.FORMATION)
                     .findFirst()
                     .orElseThrow(() -> new IllegalStateException(
                             "Missing formation bound for context " + find.contextId()));
-            boundByInterp.put(outcome.interpretationId(), bound);
-            if (bound.earliestStart() != Long.MIN_VALUE) {
-                breakpoints.add(bound.earliestStart());
-            }
-            if (bound.latestEnd() != ImpliedBoundsResult.UNREACHABLE) {
-                breakpoints.add(bound.latestEnd());
-            }
+            addFiniteBreakpoint(breakpoints, bound.earliestStart());
+            addFiniteBreakpoint(breakpoints, bound.latestStart());
+            addFiniteBreakpoint(breakpoints, bound.earliestEnd());
+            addFiniteBreakpoint(breakpoints, bound.latestEnd());
         }
 
         List<Long> sortedPoints = new ArrayList<>(breakpoints);
         List<OutcomeBranch> rawBranches = new ArrayList<>();
 
         if (sortedPoints.isEmpty()) {
-            List<String> allIds = surviving.stream().map(InterpretationOutcome::interpretationId).toList();
-            rawBranches.add(new OutcomeBranch("any", Optional.empty(), Optional.empty(), List.of(), allIds));
+            rawBranches.add(buildCounterfactualDateBranch(
+                    Optional.empty(),
+                    Optional.empty(),
+                    0L,
+                    find,
+                    contexts,
+                    relationClaims,
+                    associationClaims,
+                    datedSamples,
+                    groupInterpretations,
+                    protocol));
         } else {
             long first = sortedPoints.getFirst();
-            rawBranches.add(buildRegionBranch(
+            long belowFirst = TemporalArithmetic.subtract(first, 1L);
+            rawBranches.add(buildCounterfactualDateBranch(
                     Optional.empty(),
-                    Optional.of(TemporalArithmetic.subtract(first, 1L)),
-                    TemporalArithmetic.subtract(first, 1L),
-                    surviving,
-                    boundByInterp));
+                    Optional.of(belowFirst),
+                    belowFirst,
+                    find,
+                    contexts,
+                    relationClaims,
+                    associationClaims,
+                    datedSamples,
+                    groupInterpretations,
+                    protocol));
 
             for (int i = 0; i < sortedPoints.size(); i++) {
                 long pt = sortedPoints.get(i);
-                rawBranches.add(buildRegionBranch(Optional.of(pt), Optional.of(pt), pt, surviving, boundByInterp));
+                rawBranches.add(buildCounterfactualDateBranch(
+                        Optional.of(pt),
+                        Optional.of(pt),
+                        pt,
+                        find,
+                        contexts,
+                        relationClaims,
+                        associationClaims,
+                        datedSamples,
+                        groupInterpretations,
+                        protocol));
 
                 if (i + 1 < sortedPoints.size()) {
                     long next = sortedPoints.get(i + 1);
                     if (TemporalArithmetic.subtract(next, pt) > 1L) {
                         long innerStart = TemporalArithmetic.add(pt, 1L);
                         long innerEnd = TemporalArithmetic.subtract(next, 1L);
-                        rawBranches.add(buildRegionBranch(
+                        long mid = innerStart + (innerEnd - innerStart) / 2L;
+                        rawBranches.add(buildCounterfactualDateBranch(
                                 Optional.of(innerStart),
                                 Optional.of(innerEnd),
-                                innerStart,
-                                surviving,
-                                boundByInterp));
+                                mid,
+                                find,
+                                contexts,
+                                relationClaims,
+                                associationClaims,
+                                datedSamples,
+                                groupInterpretations,
+                                protocol));
                     }
                 }
             }
 
             long last = sortedPoints.getLast();
-            rawBranches.add(buildRegionBranch(
-                    Optional.of(TemporalArithmetic.add(last, 1L)),
+            long aboveLast = TemporalArithmetic.add(last, 1L);
+            rawBranches.add(buildCounterfactualDateBranch(
+                    Optional.of(aboveLast),
                     Optional.empty(),
-                    TemporalArithmetic.add(last, 1L),
-                    surviving,
-                    boundByInterp));
+                    aboveLast,
+                    find,
+                    contexts,
+                    relationClaims,
+                    associationClaims,
+                    datedSamples,
+                    groupInterpretations,
+                    protocol));
         }
 
         List<OutcomeBranch> mergedBranches = mergeAdjacentIdenticalBranches(rawBranches);
-        List<OutcomeBranch> feasibleBranches = mergedBranches.stream()
-                .filter(b -> !b.survivingInterpretationIds().isEmpty())
-                .toList();
-        List<OutcomeBranch> scoredBranches = feasibleBranches.isEmpty() ? mergedBranches : feasibleBranches;
 
         return scoreCandidate(
                 find.id(),
                 "Date " + find.code() + " (" + find.contextId() + ")",
                 InvestigationActionType.DATE_UNDATED_FIND,
-                surviving.size(),
-                scoredBranches,
+                groupInterpretations.size(),
+                mergedBranches,
                 weights);
+    }
+
+    private OutcomeBranch buildCounterfactualDateBranch(
+            Optional<Long> start,
+            Optional<Long> end,
+            long probeYear,
+            Find find,
+            List<Context> contexts,
+            List<RelationClaim> relationClaims,
+            List<AssociationClaim> associationClaims,
+            List<DatedSample> datedSamples,
+            List<Interpretation> groupInterpretations,
+            StnProtocol protocol) {
+        String sampleId = HYPOTHETICAL_SAMPLE_PREFIX + find.id();
+        DatedSample hypotheticalSample = new DatedSample(
+                sampleId,
+                find.id(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                "COUNTERFACTUAL_PROBE",
+                1.0,
+                List.of(new CalibratedInterval(probeYear, probeYear, 1.0)),
+                probeYear,
+                probeYear,
+                true);
+        AssociationClaim hypotheticalAssoc = new AssociationClaim(
+                HYPOTHETICAL_ASSOC_PREFIX + find.id(),
+                sampleId,
+                find.contextId(),
+                LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED,
+                ConfidenceLevel.HIGH,
+                Optional.empty(),
+                "",
+                "");
+
+        List<DatedSample> extendedSamples = new ArrayList<>(datedSamples.size() + 1);
+        extendedSamples.addAll(datedSamples);
+        extendedSamples.add(hypotheticalSample);
+
+        List<AssociationClaim> extendedAssocs = new ArrayList<>(associationClaims.size() + 1);
+        extendedAssocs.addAll(associationClaims);
+        extendedAssocs.add(hypotheticalAssoc);
+
+        List<String> kept = new ArrayList<>();
+        List<String> eliminated = new ArrayList<>();
+        for (Interpretation interpretation : groupInterpretations) {
+            boolean feasible = evaluator.isFeasible(
+                    contexts,
+                    relationClaims,
+                    extendedAssocs,
+                    extendedSamples,
+                    interpretation,
+                    protocol,
+                    ClaimOverrides.NONE);
+            if (feasible) {
+                kept.add(interpretation.id());
+            } else {
+                eliminated.add(interpretation.id());
+            }
+        }
+        return new OutcomeBranch(formatRange(start, end), start, end, eliminated, kept);
     }
 
     private InvestigationCandidate evaluateContestedClaim(
@@ -202,26 +349,34 @@ public final class NextInvestigationRanker {
             List<RelationClaim> relationClaims,
             List<AssociationClaim> associationClaims,
             List<DatedSample> datedSamples,
-            List<Interpretation> liveInterpretations,
+            List<Interpretation> groupInterpretations,
             StnProtocol protocol,
             List<Double> weights) {
-        List<RelationClaim> confirmedRelations = relationClaims.stream()
-                .map(c -> c.id().equals(claim.id()) ? c.withStatus(ClaimStatus.ACCEPTED) : c)
-                .toList();
-        List<RelationClaim> rejectedRelations = relationClaims.stream()
-                .map(c -> c.id().equals(claim.id()) ? c.withStatus(ClaimStatus.REJECTED) : c)
-                .toList();
-
         OutcomeBranch confirmBranch = buildClaimOutcomeBranch(
-                "CONFIRM", contexts, confirmedRelations, associationClaims, datedSamples, liveInterpretations, protocol);
+                "CONFIRM",
+                contexts,
+                relationClaims,
+                associationClaims,
+                datedSamples,
+                groupInterpretations,
+                protocol,
+                ClaimOverrides.confirmRelation(claim.id()));
         OutcomeBranch rejectBranch = buildClaimOutcomeBranch(
-                "REJECT", contexts, rejectedRelations, associationClaims, datedSamples, liveInterpretations, protocol);
+                "REJECT",
+                contexts,
+                relationClaims,
+                associationClaims,
+                datedSamples,
+                groupInterpretations,
+                protocol,
+                ClaimOverrides.rejectRelation(claim.id()));
 
         return scoreCandidate(
                 claim.id(),
-                "Re-verify " + claim.id() + " (" + claim.fromContextId() + " " + claim.relationType() + " " + claim.toContextId() + ")",
+                "Re-verify " + claim.id() + " (" + claim.fromContextId() + " " + claim.relationType() + " "
+                        + claim.toContextId() + ")",
                 InvestigationActionType.REVERIFY_CONTESTED_CLAIM,
-                liveInterpretations.size(),
+                groupInterpretations.size(),
                 List.of(confirmBranch, rejectBranch),
                 weights);
     }
@@ -229,42 +384,47 @@ public final class NextInvestigationRanker {
     private OutcomeBranch buildClaimOutcomeBranch(
             String label,
             List<Context> contexts,
-            List<RelationClaim> effectiveRelations,
+            List<RelationClaim> relationClaims,
             List<AssociationClaim> associationClaims,
             List<DatedSample> datedSamples,
-            List<Interpretation> liveInterpretations,
-            StnProtocol protocol) {
-        List<InterpretationOutcome> outcomes = evaluator.evaluateAll(
-                contexts, effectiveRelations, associationClaims, datedSamples, liveInterpretations, protocol);
+            List<Interpretation> groupInterpretations,
+            StnProtocol protocol,
+            ClaimOverrides overrides) {
         List<String> survivingIds = new ArrayList<>();
         List<String> eliminatedIds = new ArrayList<>();
-        for (InterpretationOutcome outcome : outcomes) {
-            if (outcome.status() == InterpretationStatus.CONSISTENT_WITH_EVIDENCE) {
-                survivingIds.add(outcome.interpretationId());
+        for (Interpretation interpretation : groupInterpretations) {
+            boolean feasible = evaluator.isFeasible(
+                    contexts, relationClaims, associationClaims, datedSamples, interpretation, protocol, overrides);
+            if (feasible) {
+                survivingIds.add(interpretation.id());
             } else {
-                eliminatedIds.add(outcome.interpretationId());
+                eliminatedIds.add(interpretation.id());
             }
         }
         return new OutcomeBranch(label, Optional.empty(), Optional.empty(), eliminatedIds, survivingIds);
     }
 
-    private static OutcomeBranch buildRegionBranch(
-            Optional<Long> start,
-            Optional<Long> end,
-            long probeYear,
-            List<InterpretationOutcome> surviving,
-            Map<String, ImpliedBound> boundByInterp) {
-        List<String> kept = new ArrayList<>();
-        List<String> eliminated = new ArrayList<>();
-        for (InterpretationOutcome outcome : surviving) {
-            ImpliedBound bound = boundByInterp.get(outcome.interpretationId());
-            if (probeYear >= bound.earliestStart() && probeYear <= bound.latestEnd()) {
-                kept.add(outcome.interpretationId());
-            } else {
-                eliminated.add(outcome.interpretationId());
-            }
+    private static void addFiniteBreakpoint(TreeSet<Long> breakpoints, long value) {
+        if (value != Long.MIN_VALUE && value != ImpliedBoundsResult.UNREACHABLE) {
+            breakpoints.add(value);
         }
-        return new OutcomeBranch(formatRange(start, end), start, end, eliminated, kept);
+    }
+
+    private static boolean isLive(InterpretationStatus status) {
+        return status == InterpretationStatus.CONSISTENT_WITH_EVIDENCE
+                || status == InterpretationStatus.ENTAILED_BY_ACCEPTED_CONSTRAINTS;
+    }
+
+    private static int compareCandidates(InvestigationCandidate a, InvestigationCandidate b) {
+        int cmp = Integer.compare(b.minEliminated(), a.minEliminated());
+        if (cmp != 0) {
+            return cmp;
+        }
+        cmp = Double.compare(b.avgEliminated(), a.avgEliminated());
+        if (cmp != 0) {
+            return cmp;
+        }
+        return a.targetId().compareTo(b.targetId());
     }
 
     private static List<OutcomeBranch> mergeAdjacentIdenticalBranches(List<OutcomeBranch> branches) {

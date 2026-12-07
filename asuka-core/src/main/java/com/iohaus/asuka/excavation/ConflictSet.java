@@ -8,7 +8,8 @@ public record ConflictSet(
         ConflictMinimality minimality,
         ConflictKind kind,
         List<ProvenanceRef> involvedClaims,
-        String summary) {
+        String summary,
+        List<ConflictWitnessEdge> witnessCycle) {
 
     public ConflictSet {
         if (id == null || id.isBlank()) {
@@ -22,5 +23,16 @@ public record ConflictSet(
             throw new IllegalArgumentException("ConflictSet must involve at least one claim");
         }
         Objects.requireNonNull(summary, "summary must not be null");
+        Objects.requireNonNull(witnessCycle, "witnessCycle must not be null");
+        witnessCycle = List.copyOf(witnessCycle);
+    }
+
+    public ConflictSet(
+            String id,
+            ConflictMinimality minimality,
+            ConflictKind kind,
+            List<ProvenanceRef> involvedClaims,
+            String summary) {
+        this(id, minimality, kind, involvedClaims, summary, List.of());
     }
 }

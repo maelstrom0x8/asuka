@@ -10,7 +10,8 @@ public record AnalysisRunSummary(
         String triggerDescription,
         boolean isFeasible,
         String algorithmVersion,
-        Optional<String> supersedesRunId) {
+        Optional<String> supersedesRunId,
+        String inputFingerprint) {
 
     public AnalysisRunSummary {
         if (id == null || id.isBlank()) {
@@ -27,5 +28,6 @@ public record AnalysisRunSummary(
             throw new IllegalArgumentException("algorithmVersion must not be blank");
         }
         Objects.requireNonNull(supersedesRunId, "supersedesRunId must not be null");
+        Objects.requireNonNull(inputFingerprint, "inputFingerprint must not be null");
     }
 }

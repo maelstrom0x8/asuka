@@ -3,6 +3,7 @@ package com.iohaus.asuka.engine;
 import com.iohaus.asuka.excavation.ConflictKind;
 import com.iohaus.asuka.excavation.ConflictMinimality;
 import com.iohaus.asuka.excavation.ConflictSet;
+import com.iohaus.asuka.excavation.ConflictWitnessEdge;
 import com.iohaus.asuka.excavation.ProvenanceRef;
 import com.iohaus.asuka.excavation.SourceKind;
 import java.util.ArrayDeque;
@@ -66,13 +67,39 @@ public final class QuickXplainConflictFinder {
                 .map(b -> b.edges().getFirst().provenance())
                 .toList();
 
+        List<ConflictWitnessEdge> witnessCycle = extractWitnessCycle(graph, minimal);
+
         List<String> ids = minimal.stream()
                 .map(ConstraintBundle::bundleId)
                 .toList();
         String id = "conflict-" + String.join("+", ids);
         String summary = kind + " involving " + String.join(", ", ids);
 
-        return Optional.of(new ConflictSet(id, minimality, kind, involved, summary));
+        return Optional.of(new ConflictSet(id, minimality, kind, involved, summary, witnessCycle));
+    }
+
+    private List<ConflictWitnessEdge> extractWitnessCycle(StnGraph graph, List<ConstraintBundle> minimal) {
+        FeasibilityResult result = solver.solve(graph.withBundles(minimal));
+        if (!(result instanceof FeasibilityResult.Inconsistent inconsistent)) {
+            throw new IllegalStateException("Minimal conflict set was unexpectedly consistent");
+        }
+        List<ConflictWitnessEdge> witness = new ArrayList<>(inconsistent.negativeCycleWitness().size());
+        for (StnEdge edge : inconsistent.negativeCycleWitness()) {
+            witness.add(new ConflictWitnessEdge(
+                    formatTimePoint(graph.vertices().get(edge.from())),
+                    formatTimePoint(graph.vertices().get(edge.to())),
+                    edge.weight(),
+                    edge.provenance()));
+        }
+        return List.copyOf(witness);
+    }
+
+    private static String formatTimePoint(TimePoint point) {
+        if (point instanceof TimePoint.Origin) {
+            return "ORIGIN";
+        }
+        TimePoint.EventEndpoint ep = (TimePoint.EventEndpoint) point;
+        return ep.contextId() + "::" + ep.stage().name() + "::" + ep.kind().name();
     }
 
     private List<ConstraintBundle> quickXplain(

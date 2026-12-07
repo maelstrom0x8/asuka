@@ -176,6 +176,9 @@ public final class StnGraphBuilder {
             AssociationClaim claim,
             DatedSample sample,
             Map<TimePoint, Integer> indexByPoint) {
+        if (!sample.isAdmissibleConstraint()) {
+            return List.of();
+        }
         int startIdx = requireIdx(indexByPoint, claim.contextId(), claim.stage(), EndpointKind.START);
         int endIdx = requireIdx(indexByPoint, claim.contextId(), claim.stage(), EndpointKind.END);
         ProvenanceRef prov = new ProvenanceRef(claim.id(), SourceKind.ASSOCIATION_CLAIM, claim.constraintType().name());

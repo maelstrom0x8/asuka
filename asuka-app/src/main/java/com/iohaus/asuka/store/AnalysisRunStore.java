@@ -1,22 +1,38 @@
 package com.iohaus.asuka.store;
 
 import ai.relatedb.Database;
+import com.iohaus.asuka.excavation.ConflictKind;
+import com.iohaus.asuka.excavation.ConflictMinimality;
 import com.iohaus.asuka.excavation.ConflictSet;
+import com.iohaus.asuka.excavation.ConflictWitnessEdge;
 import com.iohaus.asuka.excavation.ImpliedBound;
 import com.iohaus.asuka.excavation.InterpretationOutcome;
+import com.iohaus.asuka.excavation.InterpretationStatus;
 import com.iohaus.asuka.excavation.InvestigationActionType;
 import com.iohaus.asuka.excavation.InvestigationCandidate;
 import com.iohaus.asuka.excavation.LifecycleStage;
+import com.iohaus.asuka.excavation.OutcomeBranch;
 import com.iohaus.asuka.excavation.ProvenanceRef;
 import com.iohaus.asuka.excavation.SourceKind;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class AnalysisRunStore {
+
+    private static final TypeReference<List<ProvenanceRef>> PROVENANCE_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<ConflictWitnessEdge>> WITNESS_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<OutcomeBranch>> BRANCH_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<ImpliedBound>> BOUND_LIST_TYPE = new TypeReference<>() {
+    };
 
     private final RelateStore relateStore;
     private final JsonMapper jsonMapper;
@@ -37,7 +53,8 @@ public final class AnalysisRunStore {
                     MATCH (e:Excavation {id: $excId})
                     CREATE (r:AnalysisRun {
                         id: $id, createdAt: $createdAt, triggerDescription: $trigger,
-                        isFeasible: $isFeasible, algorithmVersion: $algoVersion
+                        isFeasible: $isFeasible, algorithmVersion: $algoVersion,
+                        inputFingerprint: $inputFingerprint
                     })
                     CREATE (e)-[:HAS_ANALYSIS_RUN]->(r)
                     """,
@@ -47,7 +64,8 @@ public final class AnalysisRunStore {
                             "createdAt", run.createdAt(),
                             "trigger", run.triggerDescription(),
                             "isFeasible", run.isFeasible(),
-                            "algoVersion", run.algorithmVersion()));
+                            "algoVersion", run.algorithmVersion(),
+                            "inputFingerprint", run.inputFingerprint()));
 
             if (previousRunId.isPresent()) {
                 conn.query(
@@ -93,16 +111,18 @@ public final class AnalysisRunStore {
                 Optional<ConflictSet> persistedInterpConflict = outcome.conflictSet()
                         .map(cs -> persistConflictSet(conn, run.id() + "::" + outcome.interpretationId(), cs, false));
                 String conflictId = persistedInterpConflict.map(ConflictSet::id).orElse("");
+                String boundsJson = jsonMapper.writeValueAsString(outcome.impliedBounds());
                 conn.query(
                         """
                         MATCH (r:AnalysisRun {id: $runId}), (i:Interpretation {id: $interpId})
-                        CREATE (r)-[:EVALUATED {status: $status, conflictSetId: $conflictSetId}]->(i)
+                        CREATE (r)-[:EVALUATED {status: $status, conflictSetId: $conflictSetId, impliedBoundsJson: $impliedBoundsJson}]->(i)
                         """,
                         Map.of(
                                 "runId", run.id(),
                                 "interpId", outcome.interpretationId(),
                                 "status", outcome.status().name(),
-                                "conflictSetId", conflictId));
+                                "conflictSetId", conflictId,
+                                "impliedBoundsJson", boundsJson));
                 persistedOutcomes.add(new InterpretationOutcome(
                         outcome.interpretationId(),
                         outcome.status(),
@@ -116,10 +136,20 @@ public final class AnalysisRunStore {
                 String targetMatch = candidate.actionType() == InvestigationActionType.DATE_UNDATED_FIND
                         ? "MATCH (r:AnalysisRun {id: $runId}), (t:Find {id: $targetId})"
                         : "MATCH (r:AnalysisRun {id: $runId}), (t:RelationClaim {id: $targetId})";
+                Map<String, Object> candParams = new LinkedHashMap<>();
+                candParams.put("runId", run.id());
+                candParams.put("targetId", candidate.targetId());
+                candParams.put("candId", candId);
+                candParams.put("targetLabel", candidate.targetLabel());
+                candParams.put("actionType", candidate.actionType().name());
+                candParams.put("minEliminated", candidate.minEliminated());
+                candParams.put("avgEliminated", candidate.avgEliminated());
+                candParams.put("decisionTreeJson", decisionTreeJson);
                 conn.query(
                         targetMatch + """
                                 CREATE (c:InvestigationCandidate {
                                     id: $candId,
+                                    targetLabel: $targetLabel,
                                     actionType: $actionType,
                                     minEliminated: $minEliminated,
                                     avgEliminated: $avgEliminated,
@@ -128,14 +158,7 @@ public final class AnalysisRunStore {
                                 CREATE (r)-[:RANKED_NEXT]->(c)
                                 CREATE (c)-[:TARGETS]->(t)
                                 """,
-                        Map.of(
-                                "runId", run.id(),
-                                "targetId", candidate.targetId(),
-                                "candId", candId,
-                                "actionType", candidate.actionType().name(),
-                                "minEliminated", candidate.minEliminated(),
-                                "avgEliminated", candidate.avgEliminated(),
-                                "decisionTreeJson", decisionTreeJson));
+                        candParams);
             }
 
             AnalysisRunSummary savedSummary = new AnalysisRunSummary(
@@ -145,7 +168,8 @@ public final class AnalysisRunStore {
                     run.triggerDescription(),
                     run.isFeasible(),
                     run.algorithmVersion(),
-                    previousRunId);
+                    previousRunId,
+                    run.inputFingerprint());
             return new AnalysisRunResult(
                     savedSummary,
                     result.impliedBounds(),
@@ -164,7 +188,7 @@ public final class AnalysisRunStore {
                     """
                     MATCH (e:Excavation {id: $excId})-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun)
                     OPTIONAL MATCH (r)-[:SUPERSEDES]->(prev:AnalysisRun)
-                    RETURN r.id, r.createdAt, r.triggerDescription, r.isFeasible, r.algorithmVersion, prev.id
+                    RETURN r.id, r.createdAt, r.triggerDescription, r.isFeasible, r.algorithmVersion, prev.id, r.inputFingerprint
                     ORDER BY r.createdAt DESC, r.id DESC
                     """,
                     Map.of("excId", excavationId));
@@ -177,9 +201,49 @@ public final class AnalysisRunStore {
                         ExcavationStore.asString(row.get(2)),
                         ExcavationStore.asBoolean(row.get(3)),
                         ExcavationStore.asString(row.get(4)),
-                        ExcavationStore.optionalNonBlank(row.get(5))));
+                        ExcavationStore.optionalNonBlank(row.get(5)),
+                        ExcavationStore.asString(row.get(6))));
             }
             return List.copyOf(runs);
+        });
+    }
+
+    public Optional<AnalysisRunResult> loadLatestRun(String excavationId) {
+        if (excavationId == null || excavationId.isBlank()) {
+            throw new IllegalArgumentException("excavationId must not be blank");
+        }
+        return relateStore.read(conn -> {
+            Optional<String> latestRunId = findLatestRunId(conn, excavationId);
+            if (latestRunId.isEmpty()) {
+                return Optional.empty();
+            }
+            String runId = latestRunId.get();
+            Database.Result runRes = conn.query(
+                    """
+                    MATCH (r:AnalysisRun {id: $runId})
+                    OPTIONAL MATCH (r)-[:SUPERSEDES]->(prev:AnalysisRun)
+                    RETURN r.id, r.createdAt, r.triggerDescription, r.isFeasible, r.algorithmVersion, prev.id, r.inputFingerprint
+                    """,
+                    Map.of("runId", runId));
+            if (runRes.rows().isEmpty()) {
+                return Optional.empty();
+            }
+            List<Object> runRow = runRes.rows().getFirst();
+            AnalysisRunSummary summary = new AnalysisRunSummary(
+                    ExcavationStore.asString(runRow.get(0)),
+                    excavationId,
+                    ExcavationStore.asString(runRow.get(1)),
+                    ExcavationStore.asString(runRow.get(2)),
+                    ExcavationStore.asBoolean(runRow.get(3)),
+                    ExcavationStore.asString(runRow.get(4)),
+                    ExcavationStore.optionalNonBlank(runRow.get(5)),
+                    ExcavationStore.asString(runRow.get(6)));
+
+            List<ImpliedBound> bounds = loadImpliedBounds(conn, runId);
+            Optional<ConflictSet> baseConflict = loadRunBaseConflict(conn, runId);
+            List<InterpretationOutcome> outcomes = loadInterpretationOutcomes(conn, runId);
+            List<InvestigationCandidate> candidates = loadInvestigationCandidates(conn, runId);
+            return Optional.of(new AnalysisRunResult(summary, bounds, baseConflict, outcomes, candidates));
         });
     }
 
@@ -245,17 +309,22 @@ public final class AnalysisRunStore {
             ConflictSet conflictSet,
             boolean linkToRun) {
         String persistedId = runPrefix + "::" + conflictSet.id();
+        String involvedClaimsJson = jsonMapper.writeValueAsString(conflictSet.involvedClaims());
+        String witnessCycleJson = jsonMapper.writeValueAsString(conflictSet.witnessCycle());
         conn.query(
                 """
                 CREATE (:ConflictSet {
-                    id: $id, minimality: $minimality, kind: $kind, summary: $summary
+                    id: $id, minimality: $minimality, kind: $kind, summary: $summary,
+                    involvedClaimsJson: $involvedClaimsJson, witnessCycleJson: $witnessCycleJson
                 })
                 """,
                 Map.of(
                         "id", persistedId,
                         "minimality", conflictSet.minimality().name(),
                         "kind", conflictSet.kind().name(),
-                        "summary", conflictSet.summary()));
+                        "summary", conflictSet.summary(),
+                        "involvedClaimsJson", involvedClaimsJson,
+                        "witnessCycleJson", witnessCycleJson));
 
         if (linkToRun) {
             conn.query(
@@ -289,6 +358,130 @@ public final class AnalysisRunStore {
                 conflictSet.minimality(),
                 conflictSet.kind(),
                 conflictSet.involvedClaims(),
-                conflictSet.summary());
+                conflictSet.summary(),
+                conflictSet.witnessCycle());
+    }
+
+    private List<ImpliedBound> loadImpliedBounds(Database.Connection conn, String runId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:AnalysisRun {id: $runId})-[:COMPUTED_BOUND]->(b:ImpliedBound)-[:FOR_EVENT]->(ev:LifecycleEvent)<-[:HAS_EVENT]-(c:Context)
+                RETURN c.id, ev.stage, b.earliestStart, b.latestStart, b.earliestEnd, b.latestEnd, b.widthYears
+                ORDER BY c.id, ev.stage
+                """,
+                Map.of("runId", runId));
+        List<ImpliedBound> bounds = new ArrayList<>(res.rows().size());
+        for (List<Object> row : res.rows()) {
+            bounds.add(new ImpliedBound(
+                    ExcavationStore.asString(row.get(0)),
+                    LifecycleStage.valueOf(ExcavationStore.asString(row.get(1))),
+                    ExcavationStore.asLong(row.get(2)),
+                    ExcavationStore.asLong(row.get(3)),
+                    ExcavationStore.asLong(row.get(4)),
+                    ExcavationStore.asLong(row.get(5)),
+                    ExcavationStore.asLong(row.get(6))));
+        }
+        return List.copyOf(bounds);
+    }
+
+    private Optional<ConflictSet> loadRunBaseConflict(Database.Connection conn, String runId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:AnalysisRun {id: $runId})-[:FOUND_CONFLICT]->(cs:ConflictSet)
+                RETURN cs.id, cs.minimality, cs.kind, cs.summary, cs.involvedClaimsJson, cs.witnessCycleJson
+                LIMIT 1
+                """,
+                Map.of("runId", runId));
+        if (res.rows().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(parseConflictSetRow(res.rows().getFirst()));
+    }
+
+    private Optional<ConflictSet> loadConflictSetById(Database.Connection conn, String conflictSetId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (cs:ConflictSet {id: $csId})
+                RETURN cs.id, cs.minimality, cs.kind, cs.summary, cs.involvedClaimsJson, cs.witnessCycleJson
+                LIMIT 1
+                """,
+                Map.of("csId", conflictSetId));
+        if (res.rows().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(parseConflictSetRow(res.rows().getFirst()));
+    }
+
+    private ConflictSet parseConflictSetRow(List<Object> row) {
+        String involvedJson = ExcavationStore.asString(row.get(4));
+        String witnessJson = ExcavationStore.asString(row.get(5));
+        List<ProvenanceRef> involved = involvedJson.isBlank()
+                ? List.of()
+                : jsonMapper.readValue(involvedJson, PROVENANCE_LIST_TYPE);
+        List<ConflictWitnessEdge> witness = witnessJson.isBlank()
+                ? List.of()
+                : jsonMapper.readValue(witnessJson, WITNESS_LIST_TYPE);
+        return new ConflictSet(
+                ExcavationStore.asString(row.get(0)),
+                ConflictMinimality.valueOf(ExcavationStore.asString(row.get(1))),
+                ConflictKind.valueOf(ExcavationStore.asString(row.get(2))),
+                involved,
+                ExcavationStore.asString(row.get(3)),
+                witness);
+    }
+
+    private List<InterpretationOutcome> loadInterpretationOutcomes(Database.Connection conn, String runId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:AnalysisRun {id: $runId})-[ev:EVALUATED]->(i:Interpretation)
+                RETURN i.id, ev.status, ev.conflictSetId, ev.impliedBoundsJson
+                ORDER BY i.id
+                """,
+                Map.of("runId", runId));
+        List<InterpretationOutcome> outcomes = new ArrayList<>(res.rows().size());
+        for (List<Object> row : res.rows()) {
+            String conflictId = ExcavationStore.asString(row.get(2));
+            Optional<ConflictSet> cs = conflictId.isBlank()
+                    ? Optional.empty()
+                    : loadConflictSetById(conn, conflictId);
+            String boundsJson = ExcavationStore.asString(row.get(3));
+            List<ImpliedBound> bounds = boundsJson.isBlank()
+                    ? List.of()
+                    : jsonMapper.readValue(boundsJson, BOUND_LIST_TYPE);
+            outcomes.add(new InterpretationOutcome(
+                    ExcavationStore.asString(row.get(0)),
+                    InterpretationStatus.valueOf(ExcavationStore.asString(row.get(1))),
+                    cs,
+                    bounds));
+        }
+        return List.copyOf(outcomes);
+    }
+
+    private List<InvestigationCandidate> loadInvestigationCandidates(Database.Connection conn, String runId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:AnalysisRun {id: $runId})-[:RANKED_NEXT]->(c:InvestigationCandidate)-[:TARGETS]->(t)
+                RETURN t.id, c.targetLabel, c.actionType, c.minEliminated, c.avgEliminated, c.decisionTreeJson
+                ORDER BY c.minEliminated DESC, c.avgEliminated DESC, t.id ASC
+                """,
+                Map.of("runId", runId));
+        List<InvestigationCandidate> candidates = new ArrayList<>(res.rows().size());
+        for (List<Object> row : res.rows()) {
+            String targetId = ExcavationStore.asString(row.get(0));
+            String targetLabel = ExcavationStore.asString(row.get(1));
+            String treeJson = ExcavationStore.asString(row.get(5));
+            List<OutcomeBranch> branches = treeJson.isBlank()
+                    ? List.of()
+                    : jsonMapper.readValue(treeJson, BRANCH_LIST_TYPE);
+            candidates.add(new InvestigationCandidate(
+                    targetId,
+                    targetLabel.isBlank() ? targetId : targetLabel,
+                    InvestigationActionType.valueOf(ExcavationStore.asString(row.get(2))),
+                    (int) ExcavationStore.asLong(row.get(3)),
+                    ExcavationStore.asDouble(row.get(4)),
+                    Optional.empty(),
+                    branches));
+        }
+        return List.copyOf(candidates);
     }
 }

@@ -12,6 +12,7 @@ import type {
   ConflictMinimality,
   ConflictNoteHit,
   ConflictSet,
+  ConflictWitnessEdge,
   ConstraintType,
   ContextRecord,
   DatedSampleRecord,
@@ -300,6 +301,16 @@ function parseImpliedBound(raw: unknown): ImpliedBound {
   };
 }
 
+function parseWitnessEdge(raw: unknown): ConflictWitnessEdge {
+  const o = asObject(raw, 'ConflictWitnessEdge');
+  return {
+    fromVertex: asString(o.fromVertex, 'witness.fromVertex'),
+    toVertex: asString(o.toVertex, 'witness.toVertex'),
+    weight: asNumber(o.weight, 'witness.weight'),
+    provenance: parseProvenanceRef(o.provenance),
+  };
+}
+
 function parseConflictSet(raw: unknown): ConflictSet | null {
   if (raw === null || raw === undefined) return null;
   const o = asObject(raw, 'ConflictSet');
@@ -309,6 +320,10 @@ function parseConflictSet(raw: unknown): ConflictSet | null {
     kind: asEnum(o.kind, CONFLICT_KINDS, 'conflict.kind'),
     involvedClaims: asArray(o.involvedClaims, 'conflict.involvedClaims').map(parseProvenanceRef),
     summary: asString(o.summary, 'conflict.summary'),
+    witnessCycle:
+      o.witnessCycle === undefined || o.witnessCycle === null
+        ? []
+        : asArray(o.witnessCycle, 'conflict.witnessCycle').map(parseWitnessEdge),
   };
 }
 
@@ -360,6 +375,7 @@ export function parseAnalysisRunSummary(raw: unknown): AnalysisRunSummary {
     isFeasible: asBoolean(o.isFeasible, 'run.isFeasible'),
     algorithmVersion: asString(o.algorithmVersion, 'run.algorithmVersion'),
     supersedesRunId: asOptionalString(o.supersedesRunId),
+    inputFingerprint: asOptionalString(o.inputFingerprint) ?? undefined,
   };
 }
 

@@ -84,6 +84,38 @@ class StnGraphBuilderTest {
                 .extracting(ConstraintBundle::bundleId)
                 .containsExactly("rel-1", "assoc-1");
 
+        DatedSample nonConservativeSample = new DatedSample(
+                "smp-non-hull",
+                "find-2",
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                "OxCal",
+                0.954,
+                List.of(new CalibratedInterval(1000, 1100, 0.954)),
+                1000,
+                1100,
+                false);
+        AssociationClaim nonConservativeAssoc = new AssociationClaim(
+                "assoc-non-hull",
+                "smp-non-hull",
+                "ctx-b",
+                LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED,
+                ConfidenceLevel.HIGH,
+                Optional.empty(),
+                "q",
+                "r");
+        StnGraph nonHullGraph = builder.build(
+                List.of(a, b),
+                List.of(),
+                List.of(nonConservativeAssoc),
+                List.of(nonConservativeSample),
+                StnProtocol.DEFAULT);
+        assertThat(nonHullGraph.claimBundles()).isEmpty();
+
         StnGraph abutsEnabledGraph = builder.build(
                 List.of(a, b),
                 List.of(acceptedAbove, proposedSeals, correlates, abuts),

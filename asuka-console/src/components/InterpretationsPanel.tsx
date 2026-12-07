@@ -15,6 +15,7 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
   const [rawMeasurement, setRawMeasurement] = useState<string>('935 +/- 20 BP');
   const [earliest, setEarliest] = useState<string>('1040');
   const [latest, setLatest] = useState<string>('1115');
+  const [selectedNoteId, setSelectedNoteId] = useState<string>('');
 
   const topCandidate = workspace.latestAnalysis.rankedInvestigations[0];
   const targetFind = topCandidate
@@ -40,12 +41,12 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
           calibratedIntervals: [{ earliest: minY, latest: maxY, probability: 0.954 }],
           hullEarliest: minY,
           hullLatest: maxY,
-          isConservativeHull: false,
+          isConservativeHull: true,
           contextId: targetFind.contextId,
           stage: 'FORMATION',
-          associationRole: 'USE_PHASE_DEPOSIT',
+          associationRole: 'PRIMARY_DEPOSITION',
           constraintType: 'CONTAINED_WITHIN',
-          noteId: null,
+          noteId: selectedNoteId || null,
           sourceQuote: 'Laboratory AMS date entered in workbench',
           recordedBy: 'Field Archaeologist',
         },
@@ -158,6 +159,21 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
                   <input type="number" value={latest} onChange={(e) => setLatest(e.target.value)} />
                 </label>
               </div>
+              <label className="ak-field">
+                <span>Supporting field note</span>
+                <select value={selectedNoteId} onChange={(e) => setSelectedNoteId(e.target.value)}>
+                  <option value="">No linked field note</option>
+                  {workspace.fieldNotes.map((n) => {
+                    const ctx = workspace.contexts.find((c) => c.id === n.contextId);
+                    const snippet = n.text.length > 48 ? `${n.text.slice(0, 48)}...` : n.text;
+                    return (
+                      <option key={n.id} value={n.id}>
+                        {ctx ? `[${ctx.code}] ` : ''}{n.author}: {snippet}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
               {addSample.error && <div className="ak-alert ak-alert-conflict">{addSample.error.message}</div>}
               <div className="ak-toolbar-group">
                 <button type="submit" className="ak-btn ak-btn-signal" disabled={addSample.isPending}>

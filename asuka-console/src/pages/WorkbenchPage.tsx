@@ -80,6 +80,7 @@ export default function WorkbenchPage() {
   const [relFrom, setRelFrom] = useState<string>('');
   const [relTo, setRelTo] = useState<string>('');
   const [relType, setRelType] = useState<RelationType>('ABOVE');
+  const [relNoteId, setRelNoteId] = useState<string>('');
   const [relQuote, setRelQuote] = useState<string>('');
 
   const [noteAuthor, setNoteAuthor] = useState<string>('');
@@ -171,9 +172,16 @@ export default function WorkbenchPage() {
     const toId = relTo || workspace.contexts[1]?.id || '';
     if (!fromId || !toId || fromId === toId) return;
     addRelation.mutate(
-      { fromContextId: fromId, toContextId: toId, relationType: relType, sourceQuote: relQuote.trim() },
+      {
+        fromContextId: fromId,
+        toContextId: toId,
+        relationType: relType,
+        noteId: relNoteId || undefined,
+        sourceQuote: relQuote.trim(),
+      },
       {
         onSuccess: () => {
+          setRelNoteId('');
           setRelQuote('');
           setModal(null);
         },
@@ -546,6 +554,21 @@ export default function WorkbenchPage() {
                             Context {c.code} ({c.trench})
                           </option>
                         ))}
+                      </select>
+                    </label>
+                    <label className="ak-field">
+                      <span>Supporting field note</span>
+                      <select value={relNoteId} onChange={(e) => setRelNoteId(e.target.value)}>
+                        <option value="">No linked field note</option>
+                        {workspace.fieldNotes.map((n) => {
+                          const ctx = workspace.contexts.find((c) => c.id === n.contextId);
+                          const snippet = n.text.length > 52 ? `${n.text.slice(0, 52)}...` : n.text;
+                          return (
+                            <option key={n.id} value={n.id}>
+                              {ctx ? `[${ctx.code}] ` : ''}{n.author}: {snippet}
+                            </option>
+                          );
+                        })}
                       </select>
                     </label>
                     <label className="ak-field">

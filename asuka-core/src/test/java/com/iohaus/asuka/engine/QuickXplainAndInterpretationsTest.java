@@ -173,6 +173,168 @@ class QuickXplainAndInterpretationsTest {
         assertThat(discriminated.get(1).conflictSet()).isPresent();
     }
 
+    @Test
+    void rejectsInterpretationWhoseAssumedClaimIsRejectedAndDistinguishesConfirmVsRejectRanking() {
+        Context a = new Context("ctx-a", "A", "T1", "DEPOSIT", "");
+        Context b = new Context("ctx-b", "B", "T1", "DEPOSIT", "");
+        RelationClaim disputed = new RelationClaim(
+                "rel-disp", "ctx-a", "ctx-b", RelationType.ABOVE, ClaimStatus.DISPUTED,
+                ConfidenceLevel.LOW, Optional.empty(), "q", "r");
+        RelationClaim reverse = new RelationClaim(
+                "rel-rev", "ctx-b", "ctx-a", RelationType.ABOVE, ClaimStatus.PROPOSED,
+                ConfidenceLevel.MEDIUM, Optional.empty(), "q", "r");
+
+        Interpretation assumesDisputed = new Interpretation("h1", "H1", "", "g1", List.of("rel-disp"), List.of());
+        Interpretation assumesReverse = new Interpretation("h2", "H2", "", "g1", List.of("rel-rev"), List.of());
+
+        StnProtocol strictProtocol = new StnProtocol(1L, false);
+
+        List<InterpretationOutcome> base = evaluator.evaluateAll(
+                List.of(a, b), List.of(disputed, reverse), List.of(), List.of(),
+                List.of(assumesDisputed, assumesReverse), strictProtocol);
+        assertThat(base).extracting(InterpretationOutcome::status)
+                .containsExactly(
+                        InterpretationStatus.CONSISTENT_WITH_EVIDENCE,
+                        InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
+
+        List<InvestigationCandidate> ranked = ranker.rank(
+                List.of(a, b), List.of(), List.of(disputed, reverse), List.of(), List.of(),
+                List.of(assumesDisputed, assumesReverse), base, strictProtocol, Map.of());
+
+        assertThat(ranked).hasSize(1);
+        InvestigationCandidate cand = ranked.getFirst();
+        assertThat(cand.minEliminated()).isEqualTo(1);
+        assertThat(cand.decisionTree()).hasSize(2);
+        assertThat(cand.decisionTree().get(0).label()).isEqualTo("CONFIRM");
+        assertThat(cand.decisionTree().get(0).survivingInterpretationIds()).containsExactly("h1");
+        assertThat(cand.decisionTree().get(0).eliminatedInterpretationIds()).containsExactly("h2");
+        assertThat(cand.decisionTree().get(1).label()).isEqualTo("REJECT");
+        assertThat(cand.decisionTree().get(1).survivingInterpretationIds()).containsExactly("h2");
+        assertThat(cand.decisionTree().get(1).eliminatedInterpretationIds()).containsExactly("h1");
+
+        List<InterpretationOutcome> afterReject = evaluator.evaluateAll(
+                List.of(a, b), List.of(disputed.withStatus(ClaimStatus.REJECTED), reverse),
+                List.of(), List.of(), List.of(assumesDisputed, assumesReverse), strictProtocol);
+        assertThat(afterReject.get(0).status()).isEqualTo(InterpretationStatus.INCONSISTENT_WITH_EVIDENCE);
+        assertThat(afterReject.get(1).status()).isEqualTo(InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
+    }
+
+    @Test
+    void detectsEntailedInterpretationAndIsolatesIndependentHypothesisGroups() {
+        Context a = new Context("ctx-a", "A", "T1", "DEPOSIT", "");
+        Context b = new Context("ctx-b", "B", "T1", "DEPOSIT", "");
+        DatedSample earlySample = new DatedSample(
+                "smp-early", "f1", Optional.empty(), Optional.empty(), Optional.empty(),
+                "OxCal", 0.954, List.of(new CalibratedInterval(1000, 1050, 0.954)), 1000, 1050, true);
+        DatedSample lateSample = new DatedSample(
+                "smp-late", "f2", Optional.empty(), Optional.empty(), Optional.empty(),
+                "OxCal", 0.954, List.of(new CalibratedInterval(1100, 1150, 0.954)), 1100, 1150, true);
+
+        AssociationClaim assocB = new AssociationClaim(
+                "assoc-b", "smp-early", "ctx-b", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+        AssociationClaim assocA = new AssociationClaim(
+                "assoc-a", "smp-late", "ctx-a", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+
+        RelationClaim proposedAbove = new RelationClaim(
+                "rel-entailed", "ctx-a", "ctx-b", RelationType.ABOVE, ClaimStatus.PROPOSED,
+                ConfidenceLevel.MEDIUM, Optional.empty(), "", "");
+
+        Interpretation hEntailed = new Interpretation(
+                "h-entailed", "A above B", "", "group-1", List.of("rel-entailed"), List.of());
+        Interpretation hSeparateGroup = new Interpretation(
+                "h-other", "Independent", "", "group-2", List.of(), List.of());
+
+        List<InterpretationOutcome> outcomes = evaluator.evaluateAll(
+                List.of(a, b), List.of(proposedAbove), List.of(assocA, assocB),
+                List.of(earlySample, lateSample), List.of(hEntailed, hSeparateGroup), StnProtocol.DEFAULT);
+
+        assertThat(outcomes.get(0).interpretationId()).isEqualTo("h-entailed");
+        assertThat(outcomes.get(0).status()).isEqualTo(InterpretationStatus.ENTAILED_BY_ACCEPTED_CONSTRAINTS);
+        assertThat(outcomes.get(1).interpretationId()).isEqualTo("h-other");
+        assertThat(outcomes.get(1).status()).isEqualTo(InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
+
+        Find undated = new Find("f-undated", "ctx-a", "U-1", "CHARCOAL", true, "");
+        List<InvestigationCandidate> ranked = ranker.rank(
+                List.of(a, b), List.of(undated), List.of(proposedAbove), List.of(assocA, assocB),
+                List.of(earlySample, lateSample), List.of(hEntailed, hSeparateGroup),
+                outcomes, StnProtocol.DEFAULT, Map.of());
+        assertThat(ranked).isEmpty();
+    }
+
+    @Test
+    void counterfactualRankingEliminatesSpanningEventAtInteriorProbeAndKeepsAllEliminatingBranches() {
+        Context target = new Context("ctx-t", "T", "T1", "DEPOSIT", "");
+        Context anchorEarly = new Context("ctx-e", "E", "T1", "DEPOSIT", "");
+        Context anchorLate = new Context("ctx-l", "L", "T1", "DEPOSIT", "");
+
+        DatedSample sampleEarly = new DatedSample(
+                "smp-e", "fe", Optional.empty(), Optional.empty(), Optional.empty(),
+                "OxCal", 1.0, List.of(new CalibratedInterval(100, 100, 1.0)), 100, 100, true);
+        DatedSample sampleLate = new DatedSample(
+                "smp-l", "fl", Optional.empty(), Optional.empty(), Optional.empty(),
+                "OxCal", 1.0, List.of(new CalibratedInterval(200, 200, 1.0)), 200, 200, true);
+
+        AssociationClaim assocEarly = new AssociationClaim(
+                "assoc-e", "smp-e", "ctx-e", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+        AssociationClaim assocLate = new AssociationClaim(
+                "assoc-l", "smp-l", "ctx-l", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.CONTAINED_WITHIN,
+                ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+
+        AssociationClaim forceStartAtMost100 = new AssociationClaim(
+                "assoc-t-start", "smp-e", "ctx-t", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.TAQ,
+                ClaimStatus.PROPOSED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+        AssociationClaim forceEndAtLeast200 = new AssociationClaim(
+                "assoc-t-end", "smp-l", "ctx-t", LifecycleStage.FORMATION,
+                AssociationRole.PRIMARY_DEPOSITION, ConstraintType.TPQ,
+                ClaimStatus.PROPOSED, ConfidenceLevel.HIGH, Optional.empty(), "", "");
+        RelationClaim targetSpans = new RelationClaim(
+                "rel-span-start", "ctx-e", "ctx-t", RelationType.EQUIVALENT_INTERVAL, ClaimStatus.PROPOSED,
+                ConfidenceLevel.HIGH, Optional.empty(), "", "");
+
+        Interpretation hFixed100 = new Interpretation("h-100", "At 100", "", "g", List.of("rel-span-start"), List.of());
+        Interpretation hAfter200 = new Interpretation("h-200", "After 200", "", "g", List.of(), List.of("assoc-t-end"));
+
+        List<InterpretationOutcome> base = evaluator.evaluateAll(
+                List.of(target, anchorEarly, anchorLate),
+                List.of(targetSpans),
+                List.of(assocEarly, assocLate, forceStartAtMost100, forceEndAtLeast200),
+                List.of(sampleEarly, sampleLate),
+                List.of(hFixed100, hAfter200),
+                StnProtocol.DEFAULT);
+
+        Find datable = new Find("find-t", "ctx-t", "F-T", "CHARCOAL", true, "");
+        List<InvestigationCandidate> ranked = ranker.rank(
+                List.of(target, anchorEarly, anchorLate),
+                List.of(datable),
+                List.of(targetSpans),
+                List.of(assocEarly, assocLate, forceStartAtMost100, forceEndAtLeast200),
+                List.of(sampleEarly, sampleLate),
+                List.of(hFixed100, hAfter200),
+                base,
+                StnProtocol.DEFAULT,
+                Map.of());
+
+        assertThat(ranked).hasSize(1);
+        InvestigationCandidate cand = ranked.getFirst();
+        assertThat(cand.decisionTree())
+                .anySatisfy(branch -> assertThat(branch.survivingInterpretationIds()).isEmpty());
+        assertThat(cand.decisionTree())
+                .anySatisfy(branch -> {
+                    if (branch.rangeStart().isPresent() && branch.rangeEnd().isPresent()
+                            && branch.rangeStart().get() <= 150 && branch.rangeEnd().get() >= 150) {
+                        assertThat(branch.survivingInterpretationIds()).isEmpty();
+                    }
+                });
+    }
+
     private static List<Context> alderRidgeContexts() {
         return List.of(
                 new Context("ctx-101", "C-101", "T1", "DEPOSIT", "hearth"),

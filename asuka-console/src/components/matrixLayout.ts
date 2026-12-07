@@ -81,15 +81,17 @@ export function buildMatrixModel(
   );
 
   const edges: MatrixEdgeData[] = workspace.relationClaims
-    .filter((rel) => rel.status === 'ACCEPTED')
+    .filter(
+      (rel) =>
+        rel.status === 'ACCEPTED' &&
+        (rel.relationType === 'ABOVE' ||
+          rel.relationType === 'CUTS' ||
+          rel.relationType === 'FILLS' ||
+          rel.relationType === 'SEALS'),
+    )
     .map((rel) => {
       const key = `${rel.fromContextId}->${rel.toContextId}`;
-      const isStrict =
-        rel.relationType === 'ABOVE' ||
-        rel.relationType === 'CUTS' ||
-        rel.relationType === 'FILLS' ||
-        rel.relationType === 'SEALS';
-      const transitive = isStrict && reducedKeys.size > 0 && !reducedKeys.has(key);
+      const transitive = reducedKeys.size > 0 && !reducedKeys.has(key);
       return {
         id: rel.id,
         from: rel.fromContextId,

@@ -12,6 +12,8 @@ import java.util.PriorityQueue;
 
 public final class BoundsComputer {
 
+    public static final int MAX_VERTEX_COUNT = 6_001;
+
     private record ReweightedEdge(int to, long weight) {
     }
 
@@ -22,6 +24,10 @@ public final class BoundsComputer {
         Objects.requireNonNull(graph, "graph must not be null");
         Objects.requireNonNull(potentials, "potentials must not be null");
         int n = graph.vertexCount();
+        if (n > MAX_VERTEX_COUNT) {
+            throw new IllegalArgumentException(
+                    "STN vertex count " + n + " exceeds maximum supported limit of " + MAX_VERTEX_COUNT);
+        }
         if (potentials.length != n) {
             throw new IllegalArgumentException("potentials length must equal vertex count");
         }

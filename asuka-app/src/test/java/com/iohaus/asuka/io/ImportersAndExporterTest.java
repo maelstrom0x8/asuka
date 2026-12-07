@@ -157,4 +157,77 @@ class ImportersAndExporterTest {
                 List.of(above, reverse), List.of(), List.of());
         assertThatThrownBy(() -> exporter.export(cyclic)).isInstanceOf(ExportException.class);
     }
+
+    @Test
+    void oxCalExporterPreservesDisconnectedComponentIndependenceAndRejectsInconsistentOrUnsupportedModels() {
+        OxCalCqlExporter exporter = new OxCalCqlExporter(new TransitiveReducer());
+        ExcavationRecord exc = new ExcavationRecord("exc-2", "Two Trenches", "TT", "PHASER_JSON", "CC0-1.0");
+        Context a = new Context("a", "C-A", "T1", "DEPOSIT", "");
+        Context b = new Context("b", "C-B", "T1", "DEPOSIT", "");
+        Context c = new Context("c", "C-C", "T2", "DEPOSIT", "");
+
+        RelationClaim bAboveA = new RelationClaim(
+                "r1", "b", "a", RelationType.ABOVE, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+
+        DatedSample smpA = new DatedSample(
+                "smp-a", "f-a", Optional.of("OxA-100"), Optional.of("950 +/- 20 BP"),
+                Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                List.of(new CalibratedInterval(1020, 1150, 0.954)), 1020, 1150, true);
+        DatedSample smpB = new DatedSample(
+                "smp-b", "f-b", Optional.of("OxA-101"), Optional.of("860 +/- 20 BP"),
+                Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                List.of(new CalibratedInterval(1155, 1225, 0.954)), 1155, 1225, true);
+        DatedSample smpC = new DatedSample(
+                "smp-c", "f-c", Optional.of("OxA-102"), Optional.of("900 +/- 20 BP"),
+                Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                List.of(new CalibratedInterval(1050, 1200, 0.954)), 1050, 1200, true);
+
+        AssociationClaim assocA = new AssociationClaim(
+                "a-a", "smp-a", "a", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        AssociationClaim assocB = new AssociationClaim(
+                "a-b", "smp-b", "b", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        AssociationClaim assocC = new AssociationClaim(
+                "a-c", "smp-c", "c", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+
+        ExcavationSnapshot twoComponents = new ExcavationSnapshot(
+                exc, List.of(a, b, c), List.of(), List.of(), List.of(smpA, smpB, smpC),
+                List.of(bAboveA), List.of(assocA, assocB, assocC), List.of());
+
+        String cql = exporter.export(twoComponents);
+        assertThat(cql).contains("Phase(\"Two Trenches\")");
+        assertThat(cql).contains("Sequence(\"Component 1\")");
+        assertThat(cql).contains("Sequence(\"Component 2\")");
+
+        RelationClaim contemporary = new RelationClaim(
+                "r-contemp", "b", "c", RelationType.CONTEMPORARY_WITH, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        ExcavationSnapshot unsupported = new ExcavationSnapshot(
+                exc, List.of(a, b, c), List.of(), List.of(), List.of(smpA, smpB, smpC),
+                List.of(bAboveA, contemporary), List.of(assocA, assocB, assocC), List.of());
+        assertThatThrownBy(() -> exporter.export(unsupported))
+                .isInstanceOf(ExportException.class)
+                .hasMessageContaining("CONTEMPORARY_WITH");
+
+        DatedSample reversedDate = new DatedSample(
+                "smp-rev", "f-b", Optional.of("OxA-199"), Optional.of("1100 +/- 20 BP"),
+                Optional.of("IntCal20"), "OxCal 4.4", 0.954,
+                List.of(new CalibratedInterval(890, 990, 0.954)), 890, 990, true);
+        AssociationClaim reversedAssoc = new AssociationClaim(
+                "a-rev", "smp-rev", "b", LifecycleStage.FORMATION, AssociationRole.PRIMARY_DEPOSITION,
+                ConstraintType.CONTAINED_WITHIN, ClaimStatus.ACCEPTED, ConfidenceLevel.HIGH,
+                Optional.empty(), "", "test");
+        ExcavationSnapshot inconsistent = new ExcavationSnapshot(
+                exc, List.of(a, b), List.of(), List.of(), List.of(smpA, reversedDate),
+                List.of(bAboveA), List.of(assocA, reversedAssoc), List.of());
+        assertThatThrownBy(() -> exporter.export(inconsistent))
+                .isInstanceOf(ExportException.class)
+                .hasMessageContaining("inconsistent");
+    }
 }

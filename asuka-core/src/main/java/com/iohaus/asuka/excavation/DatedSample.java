@@ -17,6 +17,8 @@ public record DatedSample(
         long hullLatest,
         boolean isConservativeHull) {
 
+    private static final double PROBABILITY_TOLERANCE = 0.01;
+
     public DatedSample {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("id must not be blank");
@@ -39,11 +41,28 @@ public record DatedSample(
             throw new IllegalArgumentException(
                     "hullEarliest (" + hullEarliest + ") must not exceed hullLatest (" + hullLatest + ")");
         }
+        CalibratedInterval previous = null;
+        double probabilitySum = 0.0;
         for (CalibratedInterval interval : calibratedIntervals) {
             if (interval.earliest() < hullEarliest || interval.latest() > hullLatest) {
                 throw new IllegalArgumentException("calibrated interval outside conservative hull");
             }
+            if (previous != null && interval.earliest() <= previous.latest()) {
+                throw new IllegalArgumentException(
+                        "calibratedIntervals must be strictly ordered and disjoint");
+            }
+            probabilitySum += interval.probability();
+            previous = interval;
         }
+        if (!calibratedIntervals.isEmpty() && Math.abs(probabilitySum - confidenceLevel) > PROBABILITY_TOLERANCE) {
+            throw new IllegalArgumentException(
+                    "calibrated interval probability sum (" + probabilitySum
+                            + ") disagrees with confidenceLevel (" + confidenceLevel + ")");
+        }
+    }
+
+    public boolean isAdmissibleConstraint() {
+        return isConservativeHull;
     }
 
     public boolean supportsRawOxCalDate() {

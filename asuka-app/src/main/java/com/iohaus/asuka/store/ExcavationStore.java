@@ -195,6 +195,7 @@ public final class ExcavationStore {
         Objects.requireNonNull(excavationId, "excavationId must not be null");
         Objects.requireNonNull(ctx, "ctx must not be null");
         relateStore.writeTransaction(conn -> {
+            assertExcavationExists(conn, excavationId);
             conn.query(
                     """
                     MATCH (e:Excavation {id: $excId})
@@ -227,17 +228,25 @@ public final class ExcavationStore {
         });
     }
 
-    public void addRelationClaim(RelationClaim claim) {
+    public void addRelationClaim(String excavationId, RelationClaim claim) {
+        Objects.requireNonNull(excavationId, "excavationId must not be null");
         Objects.requireNonNull(claim, "claim must not be null");
         relateStore.writeTransaction(conn -> {
+            assertContextInExcavation(conn, excavationId, claim.fromContextId());
+            assertContextInExcavation(conn, excavationId, claim.toContextId());
+            if (claim.noteId().isPresent()) {
+                assertNoteInExcavation(conn, excavationId, claim.noteId().get());
+            }
             insertRelationClaim(conn, claim);
             return null;
         });
     }
 
-    public void addFieldNote(FieldNote note) {
+    public void addFieldNote(String excavationId, FieldNote note) {
+        Objects.requireNonNull(excavationId, "excavationId must not be null");
         Objects.requireNonNull(note, "note must not be null");
         relateStore.writeTransaction(conn -> {
+            assertContextInExcavation(conn, excavationId, note.contextId());
             conn.query(
                     """
                     MATCH (c:Context {id: $contextId})
@@ -317,7 +326,8 @@ public final class ExcavationStore {
         });
     }
 
-    public void createProposedRelationClaim(RelationClaim claim) {
+    public void createProposedRelationClaim(String excavationId, RelationClaim claim) {
+        Objects.requireNonNull(excavationId, "excavationId must not be null");
         Objects.requireNonNull(claim, "claim must not be null");
         if (claim.status() != ClaimStatus.PROPOSED) {
             throw new IllegalArgumentException("Proposed claim helper only accepts status = PROPOSED");
@@ -326,6 +336,9 @@ public final class ExcavationStore {
             throw new IllegalArgumentException("Proposed claim must cite an existing FieldNote");
         }
         relateStore.writeTransaction(conn -> {
+            assertContextInExcavation(conn, excavationId, claim.fromContextId());
+            assertContextInExcavation(conn, excavationId, claim.toContextId());
+            assertNoteInExcavation(conn, excavationId, claim.noteId().get());
             insertRelationClaim(conn, claim);
             return null;
         });
@@ -414,14 +427,71 @@ public final class ExcavationStore {
         });
     }
 
-    public void addDatedSample(DatedSample sample, AssociationClaim associationClaim) {
+    public void addDatedSample(String excavationId, DatedSample sample, AssociationClaim associationClaim) {
+        Objects.requireNonNull(excavationId, "excavationId must not be null");
         Objects.requireNonNull(sample, "sample must not be null");
         Objects.requireNonNull(associationClaim, "associationClaim must not be null");
+        if (!associationClaim.sampleId().equals(sample.id())) {
+            throw new IllegalArgumentException("AssociationClaim sampleId must match DatedSample id");
+        }
         relateStore.writeTransaction(conn -> {
+            assertFindInExcavation(conn, excavationId, sample.findId());
+            assertContextInExcavation(conn, excavationId, associationClaim.contextId());
+            if (associationClaim.noteId().isPresent()) {
+                assertNoteInExcavation(conn, excavationId, associationClaim.noteId().get());
+            }
             insertDatedSample(conn, sample);
             insertAssociationClaim(conn, associationClaim);
             return null;
         });
+    }
+
+    private static void assertExcavationExists(Database.Connection conn, String excavationId) {
+        Database.Result res = conn.query(
+                "MATCH (e:Excavation {id: $excId}) RETURN e.id LIMIT 1",
+                Map.of("excId", excavationId));
+        if (res.rows().isEmpty()) {
+            throw new StoreException("Excavation not found: " + excavationId);
+        }
+    }
+
+    private static void assertContextInExcavation(Database.Connection conn, String excavationId, String contextId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId})
+                RETURN c.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "contextId", contextId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Context " + contextId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static void assertFindInExcavation(Database.Connection conn, String excavationId, String findId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:CONTAINS_FIND]->(f:Find {id: $findId})
+                RETURN f.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "findId", findId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Find " + findId + " does not belong to excavation " + excavationId);
+        }
+    }
+
+    private static void assertNoteInExcavation(Database.Connection conn, String excavationId, String noteId) {
+        Database.Result res = conn.query(
+                """
+                MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context)-[:HAS_NOTE]->(n:FieldNote {id: $noteId})
+                RETURN n.id LIMIT 1
+                """,
+                Map.of("excId", excavationId, "noteId", noteId));
+        if (res.rows().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "FieldNote " + noteId + " does not belong to excavation " + excavationId);
+        }
     }
 
     public List<ConflictNoteHit> findConflictNeighborhoodNotes(String conflictSetId) {

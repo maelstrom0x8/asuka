@@ -174,7 +174,7 @@ public final class AgentTools {
                 sourceQuote,
                 "investigative-agent");
 
-        excavationStore.createProposedRelationClaim(draft);
+        excavationStore.createProposedRelationClaim(excavationId, draft);
         return draft;
     }
 

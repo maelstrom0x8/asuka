@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExcavationAnalysisIT {
 
@@ -83,11 +84,9 @@ class ExcavationAnalysisIT {
                     .containsExactly(
                             InterpretationStatus.CONSISTENT_WITH_EVIDENCE,
                             InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
-            assertThat(run1.rankedInvestigations()).hasSize(2);
+            assertThat(run1.rankedInvestigations()).hasSize(1);
             assertThat(run1.rankedInvestigations().getFirst().targetId()).isEqualTo("find-09");
             assertThat(run1.rankedInvestigations().getFirst().avgEliminated()).isGreaterThan(0.0);
-            assertThat(run1.rankedInvestigations().get(1).targetId()).isEqualTo("find-04");
-            assertThat(run1.rankedInvestigations().get(1).avgEliminated()).isEqualTo(0.0);
 
             excavationStore.updateAssociationClaim("assoc-04", ClaimStatus.ACCEPTED, AssociationRole.USE_PHASE_DEPOSIT);
             AnalysisRunResult run2 = analysis.run("exc-alder-ridge", "Accept intrusive coin TPQ", StnProtocol.DEFAULT);
@@ -131,7 +130,7 @@ class ExcavationAnalysisIT {
                     Optional.of("note-04"),
                     "in situ charred grain",
                     "E. Lindholm");
-            excavationStore.addDatedSample(datedS09, assocS09);
+            excavationStore.addDatedSample("exc-alder-ridge", datedS09, assocS09);
 
             AnalysisRunResult run4 = analysis.run("exc-alder-ridge", "Enter Sample S-09 AMS date", StnProtocol.DEFAULT);
             assertThat(run4.run().isFeasible()).isTrue();
@@ -148,6 +147,65 @@ class ExcavationAnalysisIT {
 
             List<AnalysisRunSummary> history = runStore.listRuns("exc-alder-ridge");
             assertThat(history).hasSize(4);
+            assertThat(history).allSatisfy(h -> assertThat(h.inputFingerprint()).hasSize(64));
+
+            AnalysisRunResult reloaded = runStore.loadLatestRun("exc-alder-ridge").orElseThrow();
+            assertThat(reloaded.run().id()).isEqualTo(run4.run().id());
+            assertThat(reloaded.run().inputFingerprint()).isEqualTo(run4.run().inputFingerprint());
+            assertThat(reloaded.impliedBounds()).hasSize(run4.impliedBounds().size());
+            assertThat(reloaded.interpretationOutcomes()).hasSize(2);
+
+            assertThat(run2.conflictSet().orElseThrow().witnessCycle()).isNotEmpty();
+        }
+    }
+
+    @Test
+    void rejectsCrossExcavationReferencesInsideWriteTransactions() {
+        Path storeDir = tempDir.resolve("ownership-store");
+        JsonMapper jsonMapper = JsonMapper.builder().build();
+
+        try (RelateStore relateStore = RelateStore.open(storeDir)) {
+            ExcavationStore store = new ExcavationStore(relateStore, jsonMapper);
+            store.createExcavation(new ExcavationRecord("exc-a", "Site A", "SA", "NATIVE", "CC0-1.0"));
+            store.createExcavation(new ExcavationRecord("exc-b", "Site B", "SB", "NATIVE", "CC0-1.0"));
+            store.addContext("exc-a", new Context("ctx-a1", "A-1", "T1", "DEPOSIT", "deposit a1"));
+            store.addContext("exc-a", new Context("ctx-a2", "A-2", "T1", "DEPOSIT", "deposit a2"));
+            store.addContext("exc-b", new Context("ctx-b1", "B-1", "T1", "DEPOSIT", "deposit b"));
+            store.addFieldNote("exc-b", new FieldNote("note-b1", "ctx-b1", "E", "2026-06-15T10:00:00Z", "note in B"));
+
+            RelationClaim crossExcavationRelation = new RelationClaim(
+                    "rel-cross",
+                    "ctx-a1",
+                    "ctx-b1",
+                    RelationType.ABOVE,
+                    ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH,
+                    Optional.empty(),
+                    "",
+                    "E");
+            assertThatThrownBy(() -> store.addRelationClaim("exc-a", crossExcavationRelation))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("does not belong to excavation");
+
+            RelationClaim crossExcavationNote = new RelationClaim(
+                    "rel-cross-note",
+                    "ctx-a2",
+                    "ctx-a1",
+                    RelationType.ABOVE,
+                    ClaimStatus.ACCEPTED,
+                    ConfidenceLevel.HIGH,
+                    Optional.of("note-b1"),
+                    "",
+                    "E");
+            assertThatThrownBy(() -> store.addRelationClaim("exc-a", crossExcavationNote))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("does not belong to excavation");
+
+            FieldNote wrongExcavationNote = new FieldNote(
+                    "note-wrong", "ctx-b1", "E", "2026-06-15T10:05:00Z", "cross note");
+            assertThatThrownBy(() -> store.addFieldNote("exc-a", wrongExcavationNote))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("does not belong to excavation");
         }
     }
 
