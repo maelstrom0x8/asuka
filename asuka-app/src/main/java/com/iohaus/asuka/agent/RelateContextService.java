@@ -2,6 +2,13 @@ package com.iohaus.asuka.agent;
 
 import com.iohaus.asuka.ExcavationAnalysis;
 import com.iohaus.asuka.engine.StnProtocol;
+import com.iohaus.asuka.engine.BoundsComputer;
+import com.iohaus.asuka.engine.BellmanFordSolver;
+import com.iohaus.asuka.engine.FeasibilityResult;
+import com.iohaus.asuka.engine.StnGraph;
+import com.iohaus.asuka.engine.StnGraphBuilder;
+import com.iohaus.asuka.engine.TimePoint;
+import com.iohaus.asuka.engine.EndpointKind;
 import com.iohaus.asuka.excavation.AssociationClaim;
 import com.iohaus.asuka.excavation.ClaimStatus;
 import com.iohaus.asuka.excavation.ConfidenceLevel;
@@ -11,6 +18,7 @@ import com.iohaus.asuka.excavation.DatedSample;
 import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.Find;
 import com.iohaus.asuka.excavation.ImpliedBound;
+import com.iohaus.asuka.excavation.TemporalArithmetic;
 import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.InterpretationOutcome;
 import com.iohaus.asuka.excavation.LifecycleStage;
@@ -50,6 +58,9 @@ public final class RelateContextService {
     private final ExcavationStore excavationStore;
     private final AnalysisRunStore analysisRunStore;
     private final ExcavationAnalysis excavationAnalysis;
+    private final StnGraphBuilder graphBuilder = new StnGraphBuilder();
+    private final BellmanFordSolver solver = new BellmanFordSolver();
+    private final BoundsComputer boundsComputer = new BoundsComputer();
 
     public RelateContextService(
             ExcavationStore excavationStore,
@@ -100,7 +111,9 @@ public final class RelateContextService {
                 .toList();
 
         List<ContextBundles.EvidenceItem> constraining = new ArrayList<>();
+        List<ContextBundles.BoundPath> boundPaths = buildBoundPaths(snapshot, latest, contextId);
         Set<String> citedNoteIds = new LinkedHashSet<>();
+        Set<String> directlyCitedNoteIds = new LinkedHashSet<>();
         Set<String> citedSampleIds = new LinkedHashSet<>();
         List<String> uncertainties = new ArrayList<>();
 
@@ -121,11 +134,11 @@ public final class RelateContextService {
                         fromCode + " " + rel.relationType().name() + " " + toCode,
                         rel.sourceQuote(),
                         rel.noteId().orElse("")));
-                rel.noteId().ifPresent(citedNoteIds::add);
+                rel.noteId().ifPresent(id -> { citedNoteIds.add(id); directlyCitedNoteIds.add(id); });
             } else if (rel.status() == ClaimStatus.ACCEPTED) {
                 uncertainties.add(rel.id() + " (ACCEPTED, non-constraining under default STN protocol): "
                         + fromCode + " " + rel.relationType().name() + " " + toCode);
-                rel.noteId().ifPresent(citedNoteIds::add);
+                rel.noteId().ifPresent(id -> { citedNoteIds.add(id); directlyCitedNoteIds.add(id); });
             } else {
                 uncertainties.add(rel.id() + " (" + rel.status().name() + "): "
                         + fromCode + " " + rel.relationType().name() + " " + toCode);
@@ -149,12 +162,12 @@ public final class RelateContextService {
                         assoc.associationRole().name() + " (" + assoc.constraintType().name() + ")",
                         assoc.sourceQuote(),
                         assoc.noteId().orElse("")));
-                assoc.noteId().ifPresent(citedNoteIds::add);
+                assoc.noteId().ifPresent(id -> { citedNoteIds.add(id); directlyCitedNoteIds.add(id); });
                 citedSampleIds.add(assoc.sampleId());
             } else if (assoc.isActiveConstraint()) {
                 uncertainties.add(assoc.id() + " (ACCEPTED, non-constraining: sample " + assoc.sampleId()
                         + " has no admissible conservative hull)");
-                assoc.noteId().ifPresent(citedNoteIds::add);
+                assoc.noteId().ifPresent(id -> { citedNoteIds.add(id); directlyCitedNoteIds.add(id); });
                 citedSampleIds.add(assoc.sampleId());
             } else {
                 uncertainties.add(assoc.id() + " (" + assoc.status().name() + "/" + assoc.associationRole().name()
@@ -175,9 +188,12 @@ public final class RelateContextService {
                 observations.add(new ContextBundles.EvidenceItem(
                         note.id(),
                         "FieldNote",
-                        ContextBundles.EpistemicLayer.OBSERVATION,
-                        codeOf(ctxById, note.contextId()) + " -[:HAS_NOTE]-> " + note.id(),
-                        "RECORDED",
+                        directlyCitedNoteIds.contains(note.id())
+                                ? ContextBundles.EpistemicLayer.OBSERVATION
+                                : ContextBundles.EpistemicLayer.CONTEXTUAL_OBSERVATION,
+                        codeOf(ctxById, note.contextId()) + (directlyCitedNoteIds.contains(note.id())
+                                ? " -[:CITES_NOTE]-> " : " -[:HAS_NOTE]-> ") + note.id(),
+                        directlyCitedNoteIds.contains(note.id()) ? "DIRECTLY_CITED" : "CONTEXT_ONLY",
                         "PRIMARY",
                         note.author() + " (" + note.recordedAt() + ")",
                         note.text(),
@@ -217,6 +233,7 @@ public final class RelateContextService {
                 latest.run().algorithmVersion(),
                 latest.run().isFeasible(),
                 bounds,
+                boundPaths,
                 List.copyOf(constraining),
                 List.copyOf(observations),
                 List.copyOf(labRecords),
@@ -383,17 +400,18 @@ public final class RelateContextService {
             }
         }
 
-        List<RelationClaim> acceptedRelations = snapshot.relationClaims().stream()
-                .filter(rel -> rel.status() == ClaimStatus.ACCEPTED
-                        && visited.contains(rel.fromContextId())
+        List<RelationClaim> relatedRelations = snapshot.relationClaims().stream()
+                .filter(rel -> visited.contains(rel.fromContextId())
                         && visited.contains(rel.toContextId()))
-                .sorted(Comparator.comparingInt((RelationClaim rel) -> Math.min(
+                .sorted(Comparator
+                        .comparingInt((RelationClaim rel) -> Math.min(
                                 depth.getOrDefault(rel.fromContextId(), Integer.MAX_VALUE),
                                 depth.getOrDefault(rel.toContextId(), Integer.MAX_VALUE)))
+                        .thenComparingInt(RelateContextService::relationEvidencePriority)
                         .thenComparing(RelationClaim::id))
                 .toList();
         int addedRelations = 0;
-        for (RelationClaim rel : acceptedRelations) {
+        for (RelationClaim rel : relatedRelations) {
             if (addedRelations >= MAX_RELATION_ITEMS) {
                 break;
             }
@@ -411,9 +429,12 @@ public final class RelateContextService {
             addedRelations++;
         }
 
+        Map<String, DatedSample> samplesById = indexSamples(snapshot);
         List<AssociationClaim> visitedAssocs = snapshot.associationClaims().stream()
                 .filter(assoc -> visited.contains(assoc.contextId()))
-                .sorted(Comparator.comparingInt((AssociationClaim a) -> depth.getOrDefault(a.contextId(), Integer.MAX_VALUE))
+                .sorted(Comparator
+                        .comparingInt((AssociationClaim a) -> depth.getOrDefault(a.contextId(), Integer.MAX_VALUE))
+                        .thenComparingInt(a -> associationEvidencePriority(a, samplesById.get(a.sampleId())))
                         .thenComparing(AssociationClaim::id))
                 .toList();
         int addedAssocs = 0;
@@ -751,52 +772,41 @@ public final class RelateContextService {
         return map;
     }
 
-    private ContextBundles.RelatedEvidenceBundle traceConflictSet(ExcavationSnapshot snapshot, String conflictId) {
-        String excavationId = snapshot.excavation().id();
-        AnalysisRunResult latest = resolveLatestAnalysis(snapshot);
-        ConflictSet conflict = null;
-        if (latest.conflictSet().isPresent() && latest.conflictSet().get().id().equals(conflictId)) {
-            conflict = latest.conflictSet().get();
-        } else {
-            for (InterpretationOutcome outcome : latest.interpretationOutcomes()) {
-                if (outcome.conflictSet().isPresent() && outcome.conflictSet().get().id().equals(conflictId)) {
-                    conflict = outcome.conflictSet().get();
-                    break;
-                }
-            }
-        }
+    private ContextBundles.RelatedEvidenceBundle traceConflictSet(ExcavationSnapshot currentSnapshot, String conflictId) {
+        String excavationId = currentSnapshot.excavation().id();
+        AnalysisRunResult owningRun = analysisRunStore.loadRunContainingConflict(excavationId, conflictId)
+                .orElseThrow(() -> new AgentGuardrailException(
+                        "ConflictSet not found in excavation history: " + conflictId));
+        ExcavationSnapshot snapshot = analysisRunStore.loadRunInputSnapshot(owningRun.run().id())
+                .orElseThrow(() -> new AgentGuardrailException(
+                        "Input snapshot unavailable for historical run " + owningRun.run().id()));
+        ConflictSet conflict = owningRun.conflictSet().filter(cs -> cs.id().equals(conflictId)).orElse(null);
         if (conflict == null) {
-            throw new AgentGuardrailException(
-                    "ConflictSet not found in latest analysis run of excavation " + excavationId + ": " + conflictId);
+            conflict = owningRun.interpretationOutcomes().stream()
+                    .flatMap(outcome -> outcome.conflictSet().stream())
+                    .filter(cs -> cs.id().equals(conflictId))
+                    .findFirst()
+                    .orElseThrow(() -> new AgentGuardrailException("ConflictSet not owned by run " + owningRun.run().id()));
         }
 
         Map<String, Context> ctxById = indexContexts(snapshot);
         Map<String, FieldNote> notesById = indexNotes(snapshot);
         Map<String, DatedSample> samplesById = indexSamples(snapshot);
         Map<String, RelationClaim> relById = new HashMap<>();
-        for (RelationClaim r : snapshot.relationClaims()) {
-            relById.put(r.id(), r);
-        }
+        snapshot.relationClaims().forEach(r -> relById.put(r.id(), r));
         Map<String, AssociationClaim> assocById = new HashMap<>();
-        for (AssociationClaim a : snapshot.associationClaims()) {
-            assocById.put(a.id(), a);
-        }
+        snapshot.associationClaims().forEach(a -> assocById.put(a.id(), a));
 
         List<ContextBundles.EvidenceItem> items = new ArrayList<>();
         items.add(new ContextBundles.EvidenceItem(
-                conflict.id(),
-                "ConflictSet",
-                ContextBundles.EpistemicLayer.DERIVED_COMPUTATION,
-                latest.run().id() + " -[:FOUND_CONFLICT]-> " + conflict.id(),
-                conflict.minimality().name(),
-                conflict.kind().name(),
-                conflict.summary(),
-                "",
-                ""));
+                conflict.id(), "ConflictSet", ContextBundles.EpistemicLayer.DERIVED_COMPUTATION,
+                owningRun.run().id() + " -[:FOUND_CONFLICT]-> " + conflict.id(),
+                conflict.minimality().name(), conflict.kind().name(), conflict.summary(), "", ""));
 
         Set<String> involvedContextIds = new LinkedHashSet<>();
         Set<String> emittedNoteIds = new LinkedHashSet<>();
         Set<String> emittedSampleIds = new LinkedHashSet<>();
+        Set<String> directlyCitedNoteIds = new LinkedHashSet<>();
 
         for (ProvenanceRef ref : conflict.involvedClaims()) {
             if (ref.sourceKind() == SourceKind.RELATION_CLAIM) {
@@ -805,35 +815,25 @@ public final class RelateContextService {
                     involvedContextIds.add(rel.fromContextId());
                     involvedContextIds.add(rel.toContextId());
                     items.add(new ContextBundles.EvidenceItem(
-                            rel.id(),
-                            "RelationClaim",
-                            epistemicLayerFor(rel.status()),
+                            rel.id(), "RelationClaim", epistemicLayerFor(rel.status()),
                             codeOf(ctxById, rel.fromContextId()) + " -[" + rel.relationType().name() + "]-> "
                                     + codeOf(ctxById, rel.toContextId()),
-                            rel.status().name(),
-                            rel.confidence().name(),
-                            rel.relationType().name(),
-                            rel.sourceQuote(),
-                            rel.noteId().orElse("")));
-                    rel.noteId().ifPresent(emittedNoteIds::add);
+                            rel.status().name(), rel.confidence().name(), rel.relationType().name(),
+                            rel.sourceQuote(), rel.noteId().orElse("")));
+                    rel.noteId().ifPresent(id -> { emittedNoteIds.add(id); directlyCitedNoteIds.add(id); });
                 }
             } else if (ref.sourceKind() == SourceKind.ASSOCIATION_CLAIM) {
                 AssociationClaim assoc = assocById.get(ref.sourceNodeId());
                 if (assoc != null) {
                     involvedContextIds.add(assoc.contextId());
                     items.add(new ContextBundles.EvidenceItem(
-                            assoc.id(),
-                            "AssociationClaim",
-                            epistemicLayerFor(assoc.status()),
+                            assoc.id(), "AssociationClaim", epistemicLayerFor(assoc.status()),
                             assoc.sampleId() + " -[" + assoc.constraintType().name() + "]-> "
                                     + codeOf(ctxById, assoc.contextId()) + "::" + assoc.stage().name(),
-                            assoc.status().name(),
-                            assoc.confidence().name(),
-                            assoc.associationRole().name(),
-                            assoc.sourceQuote(),
-                            assoc.noteId().orElse("")));
+                            assoc.status().name(), assoc.confidence().name(), assoc.associationRole().name(),
+                            assoc.sourceQuote(), assoc.noteId().orElse("")));
                     emittedSampleIds.add(assoc.sampleId());
-                    assoc.noteId().ifPresent(emittedNoteIds::add);
+                    assoc.noteId().ifPresent(id -> { emittedNoteIds.add(id); directlyCitedNoteIds.add(id); });
                 }
             }
         }
@@ -842,43 +842,122 @@ public final class RelateContextService {
             DatedSample smp = samplesById.get(sampleId);
             if (smp != null) {
                 items.add(new ContextBundles.EvidenceItem(
-                        smp.id(),
-                        "DatedSample",
-                        ContextBundles.EpistemicLayer.LAB_RECORD,
+                        smp.id(), "DatedSample", ContextBundles.EpistemicLayer.LAB_RECORD,
                         smp.findId() + " -[:HAS_SAMPLE]-> " + smp.id(),
                         smp.isConservativeHull() ? "ADMISSIBLE" : "RECORD_ONLY",
                         String.format("%.3f", smp.confidenceLevel()),
                         smp.labCode().orElse(smp.calibrationMethod())
                                 + " [" + smp.hullEarliest() + ", " + smp.hullLatest() + "]",
-                        smp.rawMeasurement().orElse(""),
-                        ""));
+                        smp.rawMeasurement().orElse(""), ""));
             }
         }
 
         for (FieldNote note : snapshot.fieldNotes()) {
-            if (involvedContextIds.contains(note.contextId())) {
+            if (involvedContextIds.contains(note.contextId()) && !directlyCitedNoteIds.contains(note.id())) {
                 emittedNoteIds.add(note.id());
+                items.add(new ContextBundles.EvidenceItem(
+                        note.id(), "FieldNote", ContextBundles.EpistemicLayer.CONTEXTUAL_OBSERVATION,
+                        codeOf(ctxById, note.contextId()) + " -[:HAS_NOTE]-> " + note.id(),
+                        "CONTEXT_ONLY", "UNASSESSED", note.author(), note.text(), note.id()));
             }
         }
-
-        for (String noteId : emittedNoteIds) {
+        for (String noteId : directlyCitedNoteIds) {
             FieldNote note = notesById.get(noteId);
             if (note != null) {
                 items.add(new ContextBundles.EvidenceItem(
-                        note.id(),
-                        "FieldNote",
-                        ContextBundles.EpistemicLayer.OBSERVATION,
-                        codeOf(ctxById, note.contextId()) + " -[:HAS_NOTE]-> " + note.id(),
-                        "RECORDED",
-                        "PRIMARY",
-                        note.author(),
-                        note.text(),
-                        note.id()));
+                        note.id(), "FieldNote", ContextBundles.EpistemicLayer.OBSERVATION,
+                        codeOf(ctxById, note.contextId()) + " -[:CITES_NOTE]-> " + note.id(),
+                        "DIRECTLY_CITED", "SOURCE", note.author(), note.text(), note.id()));
             }
         }
 
         String rootId = involvedContextIds.isEmpty() ? conflict.id() : involvedContextIds.iterator().next();
         return new ContextBundles.RelatedEvidenceBundle(excavationId, rootId, 2, List.copyOf(items));
+    }
+
+    private List<ContextBundles.BoundPath> buildBoundPaths(
+            ExcavationSnapshot snapshot, AnalysisRunResult run, String contextId) {
+        if (!run.run().isFeasible()) {
+            return List.of();
+        }
+        StnGraph graph = graphBuilder.build(
+                snapshot.contexts(), snapshot.relationClaims(), snapshot.associationClaims(),
+                snapshot.datedSamples(), StnProtocol.DEFAULT);
+        FeasibilityResult solved = solver.solve(graph);
+        if (!(solved instanceof FeasibilityResult.Consistent consistent)) {
+            return List.of();
+        }
+        long[] potentials = consistent.potentials();
+        List<ContextBundles.BoundPath> paths = new ArrayList<>();
+        for (ImpliedBound bound : run.impliedBounds()) {
+            if (!bound.contextId().equals(contextId)) continue;
+            addBoundPath(paths, "EARLIEST_START", graph, potentials, bound.contextId(), bound.stage(),
+                    EndpointKind.START, new TimePoint.Origin(), true, bound.earliestStart());
+            addBoundPath(paths, "LATEST_START", graph, potentials, bound.contextId(), bound.stage(),
+                    EndpointKind.START, new TimePoint.Origin(), false, bound.latestStart());
+            addBoundPath(paths, "EARLIEST_END", graph, potentials, bound.contextId(), bound.stage(),
+                    EndpointKind.END, new TimePoint.Origin(), true, bound.earliestEnd());
+            addBoundPath(paths, "LATEST_END", graph, potentials, bound.contextId(), bound.stage(),
+                    EndpointKind.END, new TimePoint.Origin(), false, bound.latestEnd());
+        }
+        return List.copyOf(paths);
+    }
+
+    private void addBoundPath(
+            List<ContextBundles.BoundPath> paths, String name, StnGraph graph, long[] potentials,
+            String contextId, LifecycleStage stage, EndpointKind endpoint,
+            TimePoint.Origin origin, boolean earliest, long boundValue) {
+        if ((earliest && boundValue == Long.MIN_VALUE) || (!earliest && boundValue == Long.MAX_VALUE)) return;
+        TimePoint.EventEndpoint event = new TimePoint.EventEndpoint(contextId, stage, endpoint);
+        TimePoint from = earliest ? event : origin;
+        TimePoint to = earliest ? origin : event;
+        List<com.iohaus.asuka.engine.StnEdge> edges = boundsComputer.shortestPath(graph, potentials, from, to);
+        if (edges.isEmpty()) return;
+        List<ContextBundles.BoundPathStep> steps = new ArrayList<>();
+        long total = 0L;
+        for (var edge : edges) {
+            total = TemporalArithmetic.add(total, edge.weight());
+            var ref = edge.provenance();
+            ContextBundles.EvidenceItem source = describeEdgeSource(ref);
+            steps.add(new ContextBundles.BoundPathStep(
+                    graph.vertices().get(edge.from()).toString(),
+                    graph.vertices().get(edge.to()).toString(),
+                    edge.weight(),
+                    source));
+        }
+        paths.add(new ContextBundles.BoundPath(
+                stage.name() + "::" + name, from.toString(), to.toString(), total, List.copyOf(steps)));
+    }
+
+    private ContextBundles.EvidenceItem describeEdgeSource(ProvenanceRef ref) {
+        ContextBundles.EpistemicLayer layer = ref.sourceKind() == SourceKind.LIFECYCLE_INVARIANT
+                ? ContextBundles.EpistemicLayer.DERIVED_COMPUTATION
+                : ContextBundles.EpistemicLayer.ACCEPTED_ASSERTION;
+        return new ContextBundles.EvidenceItem(
+                ref.sourceNodeId(), ref.sourceKind().name(), layer,
+                ref.ruleId(), "ACTIVE_IN_STN", "DETERMINISTIC",
+                ref.sourceKind() == SourceKind.LIFECYCLE_INVARIANT ? "Lifecycle invariant" : ref.ruleId(),
+                "", "");
+    }
+
+    private static int relationEvidencePriority(RelationClaim claim) {
+        if (emitsStnConstraint(claim, StnProtocol.DEFAULT)) return 0;
+        return switch (claim.status()) {
+            case ACCEPTED -> 1;
+            case DISPUTED -> 2;
+            case PROPOSED -> 3;
+            case REJECTED -> 4;
+        };
+    }
+
+    private static int associationEvidencePriority(AssociationClaim claim, DatedSample sample) {
+        if (emitsStnConstraint(claim, sample)) return 0;
+        return switch (claim.status()) {
+            case ACCEPTED -> claim.isActiveConstraint() ? 1 : 2;
+            case DISPUTED -> 3;
+            case PROPOSED -> 4;
+            case REJECTED -> 5;
+        };
     }
 
     private static boolean isLifecycleStagePresent(Context ctx, LifecycleStage stage) {

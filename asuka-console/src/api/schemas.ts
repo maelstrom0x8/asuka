@@ -5,6 +5,8 @@ import type {
   AssociationClaimRecord,
   AssociationRole,
   BoundDiffRow,
+  BoundPath,
+  BoundPathStep,
   CalibratedInterval,
   ChronologyExplanationBundle,
   ClaimStatus,
@@ -144,6 +146,7 @@ const INTERP_STATUSES: readonly InterpretationStatus[] = [
 const ACTION_TYPES: readonly InvestigationActionType[] = ['DATE_UNDATED_FIND', 'REVERIFY_CONTESTED_CLAIM'];
 const EPISTEMIC_LAYERS: readonly EpistemicLayer[] = [
   'OBSERVATION',
+  'CONTEXTUAL_OBSERVATION',
   'ACCEPTED_ASSERTION',
   'PROPOSED_ASSERTION',
   'DISPUTED_ASSERTION',
@@ -498,6 +501,27 @@ function parseEvidenceItem(raw: unknown): EvidenceItem {
   };
 }
 
+function parseBoundPathStep(raw: unknown): BoundPathStep {
+  const o = asObject(raw, 'BoundPathStep');
+  return {
+    fromTimePoint: asString(o.fromTimePoint, 'path.fromTimePoint'),
+    toTimePoint: asString(o.toTimePoint, 'path.toTimePoint'),
+    edgeWeight: asNumber(o.edgeWeight, 'path.edgeWeight'),
+    source: parseEvidenceItem(o.source),
+  };
+}
+
+function parseBoundPath(raw: unknown): BoundPath {
+  const o = asObject(raw, 'BoundPath');
+  return {
+    boundName: asString(o.boundName, 'path.boundName'),
+    fromTimePoint: asString(o.fromTimePoint, 'path.fromTimePoint'),
+    toTimePoint: asString(o.toTimePoint, 'path.toTimePoint'),
+    pathWeight: asNumber(o.pathWeight, 'path.pathWeight'),
+    steps: asArray(o.steps, 'path.steps').map(parseBoundPathStep),
+  };
+}
+
 export function parseChronologyExplanation(raw: unknown): ChronologyExplanationBundle {
   const o = asObject(raw, 'ChronologyExplanationBundle');
   return {
@@ -508,6 +532,7 @@ export function parseChronologyExplanation(raw: unknown): ChronologyExplanationB
     algorithmVersion: asString(o.algorithmVersion, 'trace.algorithmVersion'),
     isFeasible: asBoolean(o.isFeasible, 'trace.isFeasible'),
     bounds: asArray(o.bounds, 'trace.bounds').map(parseImpliedBound),
+    boundPaths: asArray(o.boundPaths, 'trace.boundPaths').map(parseBoundPath),
     constrainingClaims: asArray(o.constrainingClaims, 'trace.constrainingClaims').map(parseEvidenceItem),
     supportingObservations: asArray(o.supportingObservations, 'trace.supportingObservations').map(parseEvidenceItem),
     laboratoryRecords: asArray(o.laboratoryRecords, 'trace.laboratoryRecords').map(parseEvidenceItem),

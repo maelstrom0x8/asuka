@@ -147,6 +147,26 @@ class BellmanFordAndBoundsTest {
         assertThat(bounds.isEntailedBefore(
                 new TimePoint.EventEndpoint("ctx-b", LifecycleStage.FORMATION, EndpointKind.END),
                 new TimePoint.EventEndpoint("ctx-a", LifecycleStage.FORMATION, EndpointKind.START))).isTrue();
+
+        StnGraph transitiveGraph = builder.build(
+                List.of(ctxA, ctxB),
+                List.of(rel),
+                List.of(assocB),
+                List.of(sampleB),
+                new StnProtocol(1L, false));
+        FeasibilityResult transitiveResult = solver.solve(transitiveGraph);
+        assertThat(transitiveResult).isInstanceOf(FeasibilityResult.Consistent.class);
+        List<StnEdge> earliestStartPath = boundsComputer.shortestPath(
+                transitiveGraph,
+                ((FeasibilityResult.Consistent) transitiveResult).potentials(),
+                new TimePoint.EventEndpoint("ctx-a", LifecycleStage.FORMATION, EndpointKind.START),
+                new TimePoint.Origin());
+        assertThat(earliestStartPath)
+                .extracting(edge -> edge.provenance().sourceNodeId())
+                .contains("rel-1", "assoc-b");
+        assertThat(earliestStartPath.getFirst().from())
+                .isEqualTo(transitiveGraph.indexOf("ctx-a", LifecycleStage.FORMATION, EndpointKind.START));
+        assertThat(earliestStartPath.getLast().to()).isEqualTo(StnGraph.ORIGIN_INDEX);
     }
 
     @Test

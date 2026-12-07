@@ -449,6 +449,18 @@
       "allDeclaredFields": true
     },
     {
+      "type": "com.iohaus.asuka.agent.ContextBundles$BoundPathStep",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "com.iohaus.asuka.agent.ContextBundles$BoundPath",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "com.iohaus.asuka.agent.ContextBundles$ChronologyExplanationBundle",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
