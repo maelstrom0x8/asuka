@@ -222,39 +222,83 @@ public final class AnalysisRunStore {
         if (excavationId == null || excavationId.isBlank()) {
             throw new IllegalArgumentException("excavationId must not be blank");
         }
-        return relateStore.read(conn -> {
-            Optional<String> latestRunId = findLatestRunId(conn, excavationId);
-            if (latestRunId.isEmpty()) {
-                return Optional.empty();
-            }
-            String runId = latestRunId.get();
-            Database.Result runRes = conn.query(
-                    """
-                    MATCH (r:AnalysisRun {id: $runId})
-                    OPTIONAL MATCH (r)-[:SUPERSEDES]->(prev:AnalysisRun)
-                    RETURN r.id, r.createdAt, r.triggerDescription, r.isFeasible, r.algorithmVersion, prev.id, r.inputFingerprint
-                    """,
-                    Map.of("runId", runId));
-            if (runRes.rows().isEmpty()) {
-                return Optional.empty();
-            }
-            List<Object> runRow = runRes.rows().getFirst();
-            AnalysisRunSummary summary = new AnalysisRunSummary(
-                    ExcavationStore.asString(runRow.get(0)),
-                    excavationId,
-                    ExcavationStore.asString(runRow.get(1)),
-                    ExcavationStore.asString(runRow.get(2)),
-                    ExcavationStore.asBoolean(runRow.get(3)),
-                    ExcavationStore.asString(runRow.get(4)),
-                    ExcavationStore.optionalNonBlank(runRow.get(5)),
-                    ExcavationStore.asString(runRow.get(6)));
+        return relateStore.read(conn -> findLatestRunId(conn, excavationId)
+                .flatMap(runId -> loadRun(conn, runId)));
+    }
 
-            List<ImpliedBound> bounds = loadImpliedBounds(conn, runId);
-            Optional<ConflictSet> baseConflict = loadRunBaseConflict(conn, runId);
-            List<InterpretationOutcome> outcomes = loadInterpretationOutcomes(conn, runId);
-            List<InvestigationCandidate> candidates = loadInvestigationCandidates(conn, runId);
-            return Optional.of(new AnalysisRunResult(summary, bounds, baseConflict, outcomes, candidates));
+    public Optional<AnalysisRunResult> loadRun(String runId) {
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("runId must not be blank");
+        }
+        return relateStore.read(conn -> loadRun(conn, runId));
+    }
+
+    public Optional<AnalysisRunResult> loadRunContainingConflict(String excavationId, String conflictSetId) {
+        if (excavationId == null || excavationId.isBlank()) {
+            throw new IllegalArgumentException("excavationId must not be blank");
+        }
+        if (conflictSetId == null || conflictSetId.isBlank()) {
+            throw new IllegalArgumentException("conflictSetId must not be blank");
+        }
+        return relateStore.read(conn -> {
+            Database.Result base = conn.query(
+                    """
+                    MATCH (:Excavation {id: $excId})-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun)
+                          -[:FOUND_CONFLICT]->(cs:ConflictSet {id: $conflictSetId})
+                    RETURN r.id
+                    LIMIT 1
+                    """,
+                    Map.of("excId", excavationId, "conflictSetId", conflictSetId));
+            if (!base.rows().isEmpty()) {
+                return loadRun(conn, ExcavationStore.asString(base.rows().getFirst().getFirst()));
+            }
+            Database.Result interpreted = conn.query(
+                    """
+                    MATCH (:Excavation {id: $excId})-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun)
+                          -[evaluation:EVALUATED]->(:Interpretation)
+                    WHERE evaluation.conflictSetId = $conflictSetId
+                    RETURN r.id
+                    ORDER BY r.createdAt DESC, r.id DESC
+                    LIMIT 1
+                    """,
+                    Map.of("excId", excavationId, "conflictSetId", conflictSetId));
+            if (interpreted.rows().isEmpty()) {
+                return Optional.empty();
+            }
+            return loadRun(conn, ExcavationStore.asString(interpreted.rows().getFirst().getFirst()));
         });
+    }
+
+    private Optional<AnalysisRunResult> loadRun(Database.Connection conn, String runId) {
+        Database.Result runRes = conn.query(
+                """
+                MATCH (e:Excavation)-[:HAS_ANALYSIS_RUN]->(r:AnalysisRun {id: $runId})
+                OPTIONAL MATCH (r)-[:SUPERSEDES]->(prev:AnalysisRun)
+                RETURN e.id, r.id, r.createdAt, r.triggerDescription, r.isFeasible,
+                       r.algorithmVersion, prev.id, r.inputFingerprint
+                LIMIT 1
+                """,
+                Map.of("runId", runId));
+        if (runRes.rows().isEmpty()) {
+            return Optional.empty();
+        }
+        List<Object> runRow = runRes.rows().getFirst();
+        String excavationId = ExcavationStore.asString(runRow.get(0));
+        AnalysisRunSummary summary = new AnalysisRunSummary(
+                ExcavationStore.asString(runRow.get(1)),
+                excavationId,
+                ExcavationStore.asString(runRow.get(2)),
+                ExcavationStore.asString(runRow.get(3)),
+                ExcavationStore.asBoolean(runRow.get(4)),
+                ExcavationStore.asString(runRow.get(5)),
+                ExcavationStore.optionalNonBlank(runRow.get(6)),
+                ExcavationStore.asString(runRow.get(7)));
+
+        List<ImpliedBound> bounds = loadImpliedBounds(conn, runId);
+        Optional<ConflictSet> baseConflict = loadRunBaseConflict(conn, runId);
+        List<InterpretationOutcome> outcomes = loadInterpretationOutcomes(conn, runId);
+        List<InvestigationCandidate> candidates = loadInvestigationCandidates(conn, runId);
+        return Optional.of(new AnalysisRunResult(summary, bounds, baseConflict, outcomes, candidates));
     }
 
     public List<BoundDiffRow> diffBoundsAgainstPrevious(String runId) {

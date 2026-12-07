@@ -249,6 +249,7 @@ export interface AgentResponse {
 
 export type EpistemicLayer =
   | 'OBSERVATION'
+  | 'CONTEXTUAL_OBSERVATION'
   | 'ACCEPTED_ASSERTION'
   | 'PROPOSED_ASSERTION'
   | 'DISPUTED_ASSERTION'
@@ -269,6 +270,21 @@ export interface EvidenceItem {
   noteId: string;
 }
 
+export interface BoundPathStep {
+  fromTimePoint: string;
+  toTimePoint: string;
+  edgeWeight: number;
+  source: EvidenceItem;
+}
+
+export interface BoundPath {
+  boundName: string;
+  fromTimePoint: string;
+  toTimePoint: string;
+  pathWeight: number;
+  steps: BoundPathStep[];
+}
+
 export interface ChronologyExplanationBundle {
   excavationId: string;
   contextId: string;
@@ -277,6 +293,7 @@ export interface ChronologyExplanationBundle {
   algorithmVersion: string;
   isFeasible: boolean;
   bounds: ImpliedBound[];
+  boundPaths: BoundPath[];
   constrainingClaims: EvidenceItem[];
   supportingObservations: EvidenceItem[];
   laboratoryRecords: EvidenceItem[];

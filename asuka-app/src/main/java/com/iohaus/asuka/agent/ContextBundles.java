@@ -11,6 +11,7 @@ public final class ContextBundles {
 
     public enum EpistemicLayer {
         OBSERVATION,
+        CONTEXTUAL_OBSERVATION,
         ACCEPTED_ASSERTION,
         PROPOSED_ASSERTION,
         DISPUTED_ASSERTION,
@@ -39,6 +40,21 @@ public final class ContextBundles {
             List<String> detachedAssociationRoles) {
     }
 
+    public record BoundPathStep(
+            String fromTimePoint,
+            String toTimePoint,
+            long edgeWeight,
+            EvidenceItem source) {
+    }
+
+    public record BoundPath(
+            String boundName,
+            String fromTimePoint,
+            String toTimePoint,
+            long pathWeight,
+            List<BoundPathStep> steps) {
+    }
+
     public record ChronologyExplanationBundle(
             String excavationId,
             String contextId,
@@ -47,6 +63,7 @@ public final class ContextBundles {
             String algorithmVersion,
             boolean isFeasible,
             List<ImpliedBound> bounds,
+            List<BoundPath> boundPaths,
             List<EvidenceItem> constrainingClaims,
             List<EvidenceItem> supportingObservations,
             List<EvidenceItem> laboratoryRecords,

@@ -38,6 +38,29 @@ export default function EvidenceChainPanel({
         </div>
       )}
 
+      {trace.boundPaths.length > 0 && (
+        <div className="ak-claim-actions" style={{ marginTop: 8 }}>
+          <div className="ak-subtle-label">Bound provenance paths ({trace.boundPaths.length})</div>
+          {trace.boundPaths.map((path) => (
+            <div key={path.boundName} className="ak-claim-row">
+              <div style={{ minWidth: 0 }}>
+                <div className="ak-claim-title mono">{path.boundName}</div>
+                <div className="ak-muted-sm mono">{path.fromTimePoint} → {path.toTimePoint}</div>
+                {path.steps.map((step, index) => (
+                  <div key={`${path.boundName}-${index}`} className="ak-muted-sm">
+                    {step.source.entityType === 'LIFECYCLE_INVARIANT'
+                      ? 'Lifecycle invariant'
+                      : `${step.source.entityType} · ${step.source.entityId}`}
+                    {' · '}{step.source.summary} ({step.edgeWeight})
+                  </div>
+                ))}
+              </div>
+              <span className="mono ak-muted-sm">{path.pathWeight}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {trace.constrainingClaims.length > 0 && (
         <div className="ak-claim-actions" style={{ marginTop: 8 }}>
           <div className="ak-subtle-label">Accepted constraints ({trace.constrainingClaims.length})</div>
@@ -48,6 +71,22 @@ export default function EvidenceChainPanel({
                 {item.sourceQuote && <div className="ak-muted-sm">"{item.sourceQuote}"</div>}
               </div>
               <span className="mono ak-muted-sm">{item.entityId}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {trace.supportingObservations.length > 0 && (
+        <div className="ak-claim-actions" style={{ marginTop: 8 }}>
+          <div className="ak-subtle-label">Source observations ({trace.supportingObservations.length})</div>
+          {trace.supportingObservations.map((note) => (
+            <div key={note.entityId} className="ak-claim-row">
+              <div>
+                <div className="ak-claim-title mono">{note.entityId}</div>
+                <div className="ak-muted-sm">{note.summary}</div>
+                <div className="ak-muted-sm">{note.sourceQuote}</div>
+              </div>
+              <span className="mono ak-muted-sm">{note.status}</span>
             </div>
           ))}
         </div>

@@ -16,6 +16,7 @@ import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
 import com.iohaus.asuka.store.RelateStore;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -100,6 +101,11 @@ class AgentGuardrailsIT {
             ContextBundles.ChronologyExplanationBundle explanation = tools.explainChronology("exc-alder-ridge", "ctx-101");
             assertThat(explanation.contextCode()).isEqualTo("C-101");
             assertThat(explanation.constrainingClaims()).isNotEmpty();
+            assertThat(explanation.boundPaths()).isNotEmpty();
+            assertThat(explanation.boundPaths())
+                    .allSatisfy(path -> assertThat(path.steps()).isNotEmpty())
+                    .anySatisfy(path -> assertThat(path.steps())
+                            .anyMatch(step -> step.source().entityId().equals("assoc-01")));
             assertThat(explanation.laboratoryRecords()).anyMatch(r -> r.entityId().equals("smp-01"));
 
             ContextBundles.RelatedEvidenceBundle trace = tools.traceEvidence("exc-alder-ridge", "ASSOCIATION_CLAIM", "assoc-01");
@@ -180,6 +186,40 @@ class AgentGuardrailsIT {
             ContextBundles.RelatedEvidenceBundle noDisputedHop = tools.findRelatedEvidence("exc-alder-ridge", "ctx-101", 1);
             assertThat(noDisputedHop.items()).noneMatch(i -> i.entityId().equals("ctx-201"));
 
+            excavationStore.addRelationClaim(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.RelationClaim(
+                            "rel-priority-disputed",
+                            "ctx-101",
+                            "ctx-102",
+                            com.iohaus.asuka.excavation.RelationType.ABOVE,
+                            com.iohaus.asuka.excavation.ClaimStatus.DISPUTED,
+                            com.iohaus.asuka.excavation.ConfidenceLevel.LOW,
+                            java.util.Optional.empty(),
+                            "",
+                            "M. Okafor"));
+            excavationStore.addRelationClaim(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.RelationClaim(
+                            "rel-priority-proposed",
+                            "ctx-101",
+                            "ctx-102",
+                            com.iohaus.asuka.excavation.RelationType.ABOVE,
+                            com.iohaus.asuka.excavation.ClaimStatus.PROPOSED,
+                            com.iohaus.asuka.excavation.ConfidenceLevel.LOW,
+                            java.util.Optional.empty(),
+                            "",
+                            "M. Okafor"));
+            List<String> prioritizedRelationIds = tools.findRelatedEvidence("exc-alder-ridge", "ctx-101", 1)
+                    .items().stream()
+                    .filter(i -> i.entityType().equals("RelationClaim"))
+                    .map(ContextBundles.EvidenceItem::entityId)
+                    .toList();
+            assertThat(prioritizedRelationIds.indexOf("rel-corr-01"))
+                    .isLessThan(prioritizedRelationIds.indexOf("rel-priority-disputed"));
+            assertThat(prioritizedRelationIds.indexOf("rel-priority-disputed"))
+                    .isLessThan(prioritizedRelationIds.indexOf("rel-priority-proposed"));
+
             ContextBundles.InterpretationComparisonBundle comparison = tools.compareInterpretations("exc-alder-ridge", "interp-a", "interp-b");
             assertThat(comparison.onlyInA()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-a");
             assertThat(comparison.onlyInB()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-b");
@@ -212,6 +252,14 @@ class AgentGuardrailsIT {
                     "assoc-04",
                     com.iohaus.asuka.excavation.ClaimStatus.ACCEPTED,
                     com.iohaus.asuka.excavation.AssociationRole.USE_PHASE_DEPOSIT);
+            excavationStore.addFieldNote(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.FieldNote(
+                            "note-conflict-context-only",
+                            "ctx-103",
+                            "M. Okafor",
+                            "2026-06-16T09:00:00Z",
+                            "Additional context observation not cited by a conflict claim."));
             var conflictRun = analysis.run(
                     "exc-alder-ridge",
                     "Accept intrusive coin for trace",
@@ -229,6 +277,25 @@ class AgentGuardrailsIT {
                             && i.layer() == ContextBundles.EpistemicLayer.LAB_RECORD)
                     .anyMatch(i -> i.entityId().equals("note-02")
                             && i.layer() == ContextBundles.EpistemicLayer.OBSERVATION);
+            assertThat(conflictTrace.items())
+                    .anyMatch(i -> i.entityId().equals("note-conflict-context-only")
+                            && i.layer() == ContextBundles.EpistemicLayer.CONTEXTUAL_OBSERVATION
+                            && i.status().equals("CONTEXT_ONLY"));
+
+            excavationStore.addFieldNote(
+                    "exc-alder-ridge",
+                    new com.iohaus.asuka.excavation.FieldNote(
+                            "note-after-conflict",
+                            "ctx-101",
+                            "M. Okafor",
+                            "2026-06-17T08:00:00Z",
+                            "Observation recorded after the conflict run."));
+            analysis.run("exc-alder-ridge", "Create a later historical run", com.iohaus.asuka.engine.StnProtocol.DEFAULT);
+            ContextBundles.RelatedEvidenceBundle historicalConflictTrace =
+                    tools.traceEvidence("exc-alder-ridge", "CONFLICT_SET", conflictId);
+            assertThat(historicalConflictTrace.items())
+                    .anyMatch(i -> i.entityId().equals(conflictId))
+                    .noneMatch(i -> i.entityId().equals("note-after-conflict"));
         }
     }
 }
