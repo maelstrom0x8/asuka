@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileText, RotateCcw } from 'lucide-react';
-import type { ExcavationWorkspace } from '../api/types';
+import type { AssociationRole, ExcavationWorkspace } from '../api/types';
 import {
   useConflictNotes,
   useUpdateAssociationClaim,
@@ -12,11 +13,19 @@ import {
   formatRelationType,
 } from './domainLabels';
 
+const RESTORABLE_ROLES: readonly AssociationRole[] = [
+  'PRIMARY_DEPOSITION',
+  'CONSTRUCTION_MATERIAL',
+  'USE_PHASE_DEPOSIT',
+  'SEALING_HORIZON',
+];
+
 export default function ConflictSpotlight({ workspace }: { workspace: ExcavationWorkspace }) {
   const conflict = workspace.latestAnalysis.conflictSet;
   const { data: notes } = useConflictNotes(conflict?.id);
   const updateRelation = useUpdateRelationClaim(workspace.excavation.id);
   const updateAssociation = useUpdateAssociationClaim(workspace.excavation.id);
+  const [selectedRestoreRoles, setSelectedRestoreRoles] = useState<Record<string, AssociationRole>>({});
 
   if (!conflict) {
     return (
@@ -54,7 +63,12 @@ export default function ConflictSpotlight({ workspace }: { workspace: Excavation
 
       <div className="ak-claim-actions">
         {involvedAssociations.map((assoc) => {
-          const isIntrusive = assoc.associationRole === 'SUSPECTED_INTRUSIVE';
+          const isDetached =
+            assoc.associationRole === 'SUSPECTED_INTRUSIVE' ||
+            assoc.associationRole === 'SUSPECTED_RESIDUAL';
+          const priorRole = assoc.previousActiveRole ?? null;
+          const explicitRole = selectedRestoreRoles[assoc.id] ?? '';
+          const restoreRole = priorRole ?? (explicitRole || null);
           return (
             <div key={assoc.id} className="ak-claim-row">
               <div>
@@ -63,21 +77,49 @@ export default function ConflictSpotlight({ workspace }: { workspace: Excavation
                 </div>
                 {assoc.sourceQuote && <div className="ak-muted-sm">"{assoc.sourceQuote}"</div>}
               </div>
-              <button
-                type="button"
-                className="ak-btn ak-btn-signal"
-                disabled={updateAssociation.isPending}
-                onClick={() =>
-                  updateAssociation.mutate({
-                    claimId: assoc.id,
-                    status: 'ACCEPTED',
-                    associationRole: isIntrusive ? 'USE_PHASE_DEPOSIT' : 'SUSPECTED_INTRUSIVE',
-                  })
-                }
-              >
-                <RotateCcw size={12} />
-                {isIntrusive ? 'Restore in-situ' : 'Mark intrusive'}
-              </button>
+              <div className="ak-toolbar-group">
+                {isDetached && !priorRole && (
+                  <select
+                    aria-label={`Select restore role for ${assoc.id}`}
+                    value={explicitRole}
+                    onChange={(e) =>
+                      setSelectedRestoreRoles((prev) => ({
+                        ...prev,
+                        [assoc.id]: e.target.value as AssociationRole,
+                      }))
+                    }
+                  >
+                    <option value="">Choose role</option>
+                    {RESTORABLE_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {formatAssociationRole(r)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className="ak-btn ak-btn-signal"
+                  disabled={updateAssociation.isPending || (isDetached && !restoreRole)}
+                  onClick={() => {
+                    const targetRole: AssociationRole = isDetached
+                      ? (restoreRole as AssociationRole)
+                      : 'SUSPECTED_INTRUSIVE';
+                    updateAssociation.mutate({
+                      claimId: assoc.id,
+                      status: 'ACCEPTED',
+                      associationRole: targetRole,
+                    });
+                  }}
+                >
+                  <RotateCcw size={12} />
+                  {isDetached
+                    ? priorRole
+                      ? `Restore (${formatAssociationRole(priorRole)})`
+                      : 'Restore role'
+                    : 'Mark intrusive'}
+                </button>
+              </div>
             </div>
           );
         })}

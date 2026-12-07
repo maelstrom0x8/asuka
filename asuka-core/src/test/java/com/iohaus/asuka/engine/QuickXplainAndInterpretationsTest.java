@@ -245,22 +245,26 @@ class QuickXplainAndInterpretationsTest {
 
         Interpretation hEntailed = new Interpretation(
                 "h-entailed", "A above B", "", "group-1", List.of("rel-entailed"), List.of());
+        Interpretation hSameGroupConsistent = new Interpretation(
+                "h-consistent", "Consistent peer", "", "group-1", List.of(), List.of());
         Interpretation hSeparateGroup = new Interpretation(
                 "h-other", "Independent", "", "group-2", List.of(), List.of());
 
         List<InterpretationOutcome> outcomes = evaluator.evaluateAll(
                 List.of(a, b), List.of(proposedAbove), List.of(assocA, assocB),
-                List.of(earlySample, lateSample), List.of(hEntailed, hSeparateGroup), StnProtocol.DEFAULT);
+                List.of(earlySample, lateSample), List.of(hEntailed, hSameGroupConsistent, hSeparateGroup), StnProtocol.DEFAULT);
 
-        assertThat(outcomes.get(0).interpretationId()).isEqualTo("h-entailed");
-        assertThat(outcomes.get(0).status()).isEqualTo(InterpretationStatus.ENTAILED_BY_ACCEPTED_CONSTRAINTS);
-        assertThat(outcomes.get(1).interpretationId()).isEqualTo("h-other");
-        assertThat(outcomes.get(1).status()).isEqualTo(InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
+        assertThat(outcomes.get(0).interpretationId()).isEqualTo("h-consistent");
+        assertThat(outcomes.get(0).status()).isEqualTo(InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
+        assertThat(outcomes.get(1).interpretationId()).isEqualTo("h-entailed");
+        assertThat(outcomes.get(1).status()).isEqualTo(InterpretationStatus.ENTAILED_BY_ACCEPTED_CONSTRAINTS);
+        assertThat(outcomes.get(2).interpretationId()).isEqualTo("h-other");
+        assertThat(outcomes.get(2).status()).isEqualTo(InterpretationStatus.CONSISTENT_WITH_EVIDENCE);
 
         Find undated = new Find("f-undated", "ctx-a", "U-1", "CHARCOAL", true, "");
         List<InvestigationCandidate> ranked = ranker.rank(
                 List.of(a, b), List.of(undated), List.of(proposedAbove), List.of(assocA, assocB),
-                List.of(earlySample, lateSample), List.of(hEntailed, hSeparateGroup),
+                List.of(earlySample, lateSample), List.of(hEntailed, hSameGroupConsistent, hSeparateGroup),
                 outcomes, StnProtocol.DEFAULT, Map.of());
         assertThat(ranked).isEmpty();
     }

@@ -105,6 +105,7 @@ export interface AssociationClaimRecord {
   noteId: string | null;
   sourceQuote: string;
   recordedBy: string;
+  previousActiveRole?: AssociationRole | null;
 }
 
 export interface InterpretationRecord {

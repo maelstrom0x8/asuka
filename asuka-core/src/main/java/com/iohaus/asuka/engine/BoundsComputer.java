@@ -64,6 +64,10 @@ public final class BoundsComputer {
         List<ImpliedBound> bounds = new ArrayList<>(graph.contextIds().size() * LifecycleStage.values().length);
         for (String ctxId : graph.contextIds()) {
             for (LifecycleStage stage : LifecycleStage.values()) {
+                TimePoint startPoint = new TimePoint.EventEndpoint(ctxId, stage, EndpointKind.START);
+                if (!graph.indexByPoint().containsKey(startPoint)) {
+                    continue;
+                }
                 int sIdx = graph.indexOf(ctxId, stage, EndpointKind.START);
                 int eIdx = graph.indexOf(ctxId, stage, EndpointKind.END);
 

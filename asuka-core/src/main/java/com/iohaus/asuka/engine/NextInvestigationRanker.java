@@ -411,8 +411,7 @@ public final class NextInvestigationRanker {
     }
 
     private static boolean isLive(InterpretationStatus status) {
-        return status == InterpretationStatus.CONSISTENT_WITH_EVIDENCE
-                || status == InterpretationStatus.ENTAILED_BY_ACCEPTED_CONSTRAINTS;
+        return status == InterpretationStatus.CONSISTENT_WITH_EVIDENCE;
     }
 
     private static int compareCandidates(InvestigationCandidate a, InvestigationCandidate b) {

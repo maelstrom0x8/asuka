@@ -16,6 +16,7 @@ import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.excavation.UseLifecycleMode;
 import com.iohaus.asuka.store.ExcavationRecord;
 import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
@@ -116,7 +117,8 @@ public final class PhaserJsonImporter {
                     requireText(n, "code"),
                     requireText(n, "trench"),
                     requireText(n, "contextType"),
-                    optionalText(n, "description", ""));
+                    optionalText(n, "description", ""),
+                    parseEnum(UseLifecycleMode.class, optionalText(n, "useLifecycleMode", "INTERVAL"), "useLifecycleMode"));
             if (!contextIds.add(ctx.id())) {
                 throw new ImportException("Duplicate context id: " + ctx.id());
             }

@@ -9,6 +9,7 @@ import com.iohaus.asuka.excavation.ProvenanceRef;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.SourceKind;
 import com.iohaus.asuka.excavation.TemporalArithmetic;
+import com.iohaus.asuka.excavation.UseLifecycleMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -54,16 +55,23 @@ public final class StnGraphBuilder {
 
             int formStart = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.FORMATION, EndpointKind.START);
             int formEnd = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.FORMATION, EndpointKind.END);
-            int useStart = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.USE, EndpointKind.START);
-            int useEnd = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.USE, EndpointKind.END);
             int closeStart = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.CLOSURE, EndpointKind.START);
             int closeEnd = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.CLOSURE, EndpointKind.END);
 
             ProvenanceRef prov = new ProvenanceRef(ctx.id(), SourceKind.LIFECYCLE_INVARIANT, RULE_LIFECYCLE);
             backgroundEdges.add(new StnEdge(formEnd, formStart, 0L, prov));
-            backgroundEdges.add(new StnEdge(useStart, formEnd, 0L, prov));
-            backgroundEdges.add(new StnEdge(useEnd, useStart, 0L, prov));
-            backgroundEdges.add(new StnEdge(closeStart, useEnd, 0L, prov));
+            if (ctx.useLifecycleMode() == UseLifecycleMode.ABSENT) {
+                backgroundEdges.add(new StnEdge(closeStart, formEnd, 0L, prov));
+            } else {
+                int useStart = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.USE, EndpointKind.START);
+                int useEnd = addVertex(vertices, indexByPoint, ctx.id(), LifecycleStage.USE, EndpointKind.END);
+                backgroundEdges.add(new StnEdge(useStart, formEnd, 0L, prov));
+                backgroundEdges.add(new StnEdge(useEnd, useStart, 0L, prov));
+                if (ctx.useLifecycleMode() == UseLifecycleMode.INSTANTANEOUS) {
+                    backgroundEdges.add(new StnEdge(useStart, useEnd, 0L, prov));
+                }
+                backgroundEdges.add(new StnEdge(closeStart, useEnd, 0L, prov));
+            }
             backgroundEdges.add(new StnEdge(closeEnd, closeStart, 0L, prov));
         }
 

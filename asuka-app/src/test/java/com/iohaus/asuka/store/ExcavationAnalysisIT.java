@@ -268,6 +268,22 @@ class ExcavationAnalysisIT {
                     "exc-site-a", "assoc-prop-unbacked", ClaimStatus.ACCEPTED, AssociationRole.PRIMARY_DEPOSITION))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("laboratory measurement");
+
+            store.updateAssociationClaim("exc-site-a", "assoc-01", ClaimStatus.ACCEPTED, AssociationRole.SUSPECTED_INTRUSIVE);
+            AssociationClaim detachedAssoc = store.loadExcavation("exc-site-a").orElseThrow().associationClaims().stream()
+                    .filter(a -> a.id().equals("assoc-01"))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(detachedAssoc.associationRole()).isEqualTo(AssociationRole.SUSPECTED_INTRUSIVE);
+            assertThat(detachedAssoc.previousActiveRole()).contains(AssociationRole.PRIMARY_DEPOSITION);
+
+            store.updateAssociationClaim("exc-site-a", "assoc-01", ClaimStatus.ACCEPTED, detachedAssoc.previousActiveRole().orElseThrow());
+            AssociationClaim restoredAssoc = store.loadExcavation("exc-site-a").orElseThrow().associationClaims().stream()
+                    .filter(a -> a.id().equals("assoc-01"))
+                    .findFirst()
+                    .orElseThrow();
+            assertThat(restoredAssoc.associationRole()).isEqualTo(AssociationRole.PRIMARY_DEPOSITION);
+            assertThat(restoredAssoc.previousActiveRole()).isEmpty();
         }
     }
 

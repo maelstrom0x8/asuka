@@ -240,6 +240,7 @@ function parseRelationClaim(raw: unknown): RelationClaimRecord {
 
 function parseAssociationClaim(raw: unknown): AssociationClaimRecord {
   const o = asObject(raw, 'AssociationClaim');
+  const prevRoleRaw = asOptionalString(o.previousActiveRole);
   return {
     id: asString(o.id, 'assoc.id'),
     sampleId: asString(o.sampleId, 'assoc.sampleId'),
@@ -252,6 +253,7 @@ function parseAssociationClaim(raw: unknown): AssociationClaimRecord {
     noteId: asOptionalString(o.noteId),
     sourceQuote: asString(o.sourceQuote, 'assoc.sourceQuote'),
     recordedBy: asString(o.recordedBy, 'assoc.recordedBy'),
+    previousActiveRole: prevRoleRaw ? asEnum(prevRoleRaw, ROLES, 'assoc.previousActiveRole') : null,
   };
 }
 

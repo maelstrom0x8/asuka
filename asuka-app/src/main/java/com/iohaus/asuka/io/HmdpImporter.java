@@ -8,6 +8,7 @@ import com.iohaus.asuka.excavation.Context;
 import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.excavation.UseLifecycleMode;
 import com.iohaus.asuka.store.ExcavationRecord;
 import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
@@ -106,7 +107,8 @@ public final class HmdpImporter {
                     requiredColumn(row, "code"),
                     requiredColumn(row, "trench"),
                     row.getOrDefault("contextType", "DEPOSIT"),
-                    row.getOrDefault("description", ""));
+                    row.getOrDefault("description", ""),
+                    parseEnum(UseLifecycleMode.class, row.getOrDefault("useLifecycleMode", "INTERVAL"), "useLifecycleMode"));
             if (!contextIds.add(ctx.id())) {
                 throw new ImportException("Duplicate HMDP context id: " + ctx.id());
             }

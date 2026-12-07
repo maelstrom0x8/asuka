@@ -16,6 +16,7 @@ import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.excavation.UseLifecycleMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -466,7 +467,8 @@ public final class ExcavationStore {
                            s.calibrationMethod, s.confidenceLevel, s.calibratedIntervalsJson,
                            s.hullEarliest, s.hullLatest, s.isConservativeHull,
                            c.id, ev.stage, a.constraintType, a.confidence, a.sourceQuote, a.recordedBy,
-                           n.id, nc.id, n.author, n.recordedAt, n.text
+                           n.id, nc.id, n.author, n.recordedAt, n.text,
+                           a.associationRole, a.previousActiveRole
                     LIMIT 1
                     """,
                     Map.of("excId", excavationId, "id", claimId));
@@ -499,6 +501,12 @@ public final class ExcavationStore {
                                 asString(row.get(20)),
                                 asString(row.get(21))));
             }
+            AssociationRole currentRole = AssociationRole.valueOf(asString(row.get(22)));
+            Optional<AssociationRole> currentPreviousRole = optionalNonBlank(row.get(23))
+                    .map(AssociationRole::valueOf);
+            Optional<AssociationRole> nextPreviousRole = newRole.isDetached()
+                    ? (!currentRole.isDetached() ? Optional.of(currentRole) : currentPreviousRole)
+                    : Optional.empty();
             AssociationClaim updated = new AssociationClaim(
                     claimId,
                     sample.id(),
@@ -510,16 +518,22 @@ public final class ExcavationStore {
                     ConfidenceLevel.valueOf(asString(row.get(14))),
                     noteId,
                     asString(row.get(15)),
-                    asString(row.get(16)));
+                    asString(row.get(16)),
+                    nextPreviousRole);
             ClaimProvenanceValidator.validateAssociation(updated, sample, notesById);
 
             conn.query(
                     """
                     MATCH (a:AssociationClaim {id: $id, excavationId: $excId})
-                    SET a.status = $status, a.associationRole = $role
+                    SET a.status = $status, a.associationRole = $role, a.previousActiveRole = $previousActiveRole
                     RETURN a.id
                     """,
-                    Map.of("excId", excavationId, "id", claimId, "status", newStatus.name(), "role", newRole.name()));
+                    Map.of(
+                            "excId", excavationId,
+                            "id", claimId,
+                            "status", newStatus.name(),
+                            "role", newRole.name(),
+                            "previousActiveRole", nextPreviousRole.map(Enum::name).orElse("")));
             return null;
         });
     }
@@ -591,7 +605,8 @@ public final class ExcavationStore {
                 MATCH (e:Excavation {id: $excId})
                 CREATE (c:Context {
                     id: $id, excavationId: $excId, code: $code, trench: $trench,
-                    contextType: $contextType, description: $description
+                    contextType: $contextType, description: $description,
+                    useLifecycleMode: $useLifecycleMode
                 })
                 CREATE (e)-[:HAS_CONTEXT]->(c)
                 """,
@@ -601,8 +616,12 @@ public final class ExcavationStore {
                         "code", ctx.code(),
                         "trench", ctx.trench(),
                         "contextType", ctx.contextType(),
-                        "description", ctx.description()));
+                        "description", ctx.description(),
+                        "useLifecycleMode", ctx.useLifecycleMode().name()));
         for (LifecycleStage stage : LifecycleStage.values()) {
+            if (stage == LifecycleStage.USE && !ctx.hasUseStage()) {
+                continue;
+            }
             conn.query(
                     """
                     MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {id: $contextId, excavationId: $excId})
@@ -690,6 +709,7 @@ public final class ExcavationStore {
                 MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(:Context {id: $contextId, excavationId: $excId})-[:HAS_EVENT]->(ev:LifecycleEvent {id: $eventId, excavationId: $excId})
                 CREATE (a:AssociationClaim {
                     id: $id, excavationId: $excId, associationRole: $associationRole,
+                    previousActiveRole: $previousActiveRole,
                     constraintType: $constraintType, status: $status, confidence: $confidence,
                     sourceQuote: $sourceQuote, recordedBy: $recordedBy
                 })
@@ -703,6 +723,7 @@ public final class ExcavationStore {
                         Map.entry("eventId", eventId(excavationId, claim.contextId(), claim.stage())),
                         Map.entry("id", claim.id()),
                         Map.entry("associationRole", claim.associationRole().name()),
+                        Map.entry("previousActiveRole", claim.previousActiveRole().map(Enum::name).orElse("")),
                         Map.entry("constraintType", claim.constraintType().name()),
                         Map.entry("status", claim.status().name()),
                         Map.entry("confidence", claim.confidence().name()),
@@ -825,18 +846,22 @@ public final class ExcavationStore {
         Database.Result res = conn.query(
                 """
                 MATCH (:Excavation {id: $excId})-[:HAS_CONTEXT]->(c:Context {excavationId: $excId})
-                RETURN c.id, c.code, c.trench, c.contextType, c.description
+                RETURN c.id, c.code, c.trench, c.contextType, c.description, c.useLifecycleMode
                 ORDER BY c.id
                 """,
                 Map.of("excId", excavationId));
         List<Context> list = new ArrayList<>(res.rows().size());
         for (List<Object> row : res.rows()) {
+            UseLifecycleMode mode = optionalNonBlank(row.get(5))
+                    .map(UseLifecycleMode::valueOf)
+                    .orElse(UseLifecycleMode.INTERVAL);
             list.add(new Context(
                     asString(row.get(0)),
                     asString(row.get(1)),
                     asString(row.get(2)),
                     asString(row.get(3)),
-                    asString(row.get(4))));
+                    asString(row.get(4)),
+                    mode));
         }
         return list;
     }
@@ -946,7 +971,7 @@ public final class ExcavationStore {
                       <-[:HAS_ASSOCIATION]-(s:DatedSample {excavationId: $excId})
                 OPTIONAL MATCH (a)-[:CITES_NOTE]->(n:FieldNote {excavationId: $excId})
                 RETURN a.id, s.id, c.id, ev.stage, a.associationRole, a.constraintType,
-                       a.status, a.confidence, n.id, a.sourceQuote, a.recordedBy
+                       a.status, a.confidence, n.id, a.sourceQuote, a.recordedBy, a.previousActiveRole
                 ORDER BY a.id
                 """,
                 Map.of("excId", excavationId));
@@ -963,7 +988,8 @@ public final class ExcavationStore {
                     ConfidenceLevel.valueOf(asString(row.get(7))),
                     optionalNonBlank(row.get(8)),
                     asString(row.get(9)),
-                    asString(row.get(10))));
+                    asString(row.get(10)),
+                    optionalNonBlank(row.get(11)).map(AssociationRole::valueOf)));
         }
         return list;
     }
