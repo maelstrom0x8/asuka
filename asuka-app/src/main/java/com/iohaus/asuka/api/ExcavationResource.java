@@ -3,7 +3,9 @@ package com.iohaus.asuka.api;
 import com.iohaus.asuka.ExcavationAnalysis;
 import com.iohaus.asuka.agent.AgentResponse;
 import com.iohaus.asuka.agent.AgentTools;
+import com.iohaus.asuka.agent.ContextBundles;
 import com.iohaus.asuka.agent.InvestigativeAgent;
+import com.iohaus.asuka.agent.RelateContextService;
 import com.iohaus.asuka.engine.PrecedenceEdge;
 import com.iohaus.asuka.engine.StnProtocol;
 import com.iohaus.asuka.engine.TransitiveReducer;
@@ -61,6 +63,7 @@ public final class ExcavationResource {
     private final HmdpImporter hmdpImporter;
     private final OxCalCqlExporter oxCalCqlExporter;
     private final AgentTools agentTools;
+    private final RelateContextService relateContextService;
     private final InvestigativeAgent investigativeAgent;
 
     public ExcavationResource(
@@ -72,6 +75,7 @@ public final class ExcavationResource {
             HmdpImporter hmdpImporter,
             OxCalCqlExporter oxCalCqlExporter,
             AgentTools agentTools,
+            RelateContextService relateContextService,
             InvestigativeAgent investigativeAgent) {
         this.excavationStore = Objects.requireNonNull(excavationStore, "excavationStore must not be null");
         this.analysisRunStore = Objects.requireNonNull(analysisRunStore, "analysisRunStore must not be null");
@@ -81,6 +85,8 @@ public final class ExcavationResource {
         this.hmdpImporter = Objects.requireNonNull(hmdpImporter, "hmdpImporter must not be null");
         this.oxCalCqlExporter = Objects.requireNonNull(oxCalCqlExporter, "oxCalCqlExporter must not be null");
         this.agentTools = Objects.requireNonNull(agentTools, "agentTools must not be null");
+        this.relateContextService = Objects.requireNonNull(
+                relateContextService, "relateContextService must not be null");
         this.investigativeAgent = Objects.requireNonNull(investigativeAgent, "investigativeAgent must not be null");
     }
 
@@ -295,6 +301,13 @@ public final class ExcavationResource {
     @GetMapping("/conflicts/{conflictSetId}/notes")
     public List<ConflictNoteHit> conflictNotes(@PathVariable String conflictSetId) {
         return excavationStore.findConflictNeighborhoodNotes(conflictSetId);
+    }
+
+    @GetMapping("/excavations/{id}/contexts/{contextId}/trace")
+    public ContextBundles.ChronologyExplanationBundle traceContextChronology(
+            @PathVariable String id,
+            @PathVariable String contextId) {
+        return relateContextService.explainChronology(id, contextId);
     }
 
     @PostMapping("/inspector/cypher")

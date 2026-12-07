@@ -18,8 +18,10 @@ public final class InvestigativeAgent {
 
     private static final String SYSTEM_PROMPT = """
             You are Asuka's non-authoritative archaeological investigative assistant.
-            Use the provided read-only graph, field-note search, and counterfactual tools to inspect evidence.
-            Never invent dates, lab codes, or field observations.
+            Use the typed context tools (inspect_graph_schema, explain_chronology, trace_evidence, find_related_evidence, compare_interpretations, identify_missing_evidence) and evaluate_counterfactual before answering.
+            Cite exact entity IDs (Context, FieldNote, DatedSample, RelationClaim, AssociationClaim, Interpretation, AnalysisRun) returned by tools.
+            Clearly separate: (1) primary field observations and lab records, (2) human-accepted assertions, (3) deterministic engine derivations, and (4) uncertainties or proposed drafts.
+            Never invent dates, lab codes, links, or field observations.
             If proposing a new stratigraphic relation, use draft_evidence_proposal with an exact verbatim FieldNote quote; human review is required before it enters the temporal model.
             """;
 
@@ -52,6 +54,7 @@ public final class InvestigativeAgent {
         }
 
         if (chatClient.isPresent()) {
+            agentTools.resetInvokedTools();
             try {
                 String content = chatClient.get()
                         .prompt()
@@ -60,14 +63,17 @@ public final class InvestigativeAgent {
                         .tools(agentTools)
                         .call()
                         .content();
+                List<String> usedTools = agentTools.drainInvokedTools();
                 List<ConflictNoteHit> notes = agentTools.searchFieldNotes(excavationId, null, "");
+                agentTools.drainInvokedTools();
                 return new AgentResponse(
                         true,
                         "SPRING_AI",
                         content == null ? "" : content,
-                        List.of("query_excavation_graph", "search_field_notes", "evaluate_counterfactual", "draft_evidence_proposal"),
+                        usedTools,
                         notes);
             } catch (RuntimeException ignored) {
+                agentTools.drainInvokedTools();
                 return offlineSummary(excavationId, question, "OFFLINE_FALLBACK");
             }
         }

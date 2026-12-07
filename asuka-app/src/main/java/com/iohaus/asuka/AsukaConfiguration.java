@@ -2,6 +2,7 @@ package com.iohaus.asuka;
 
 import com.iohaus.asuka.agent.AgentTools;
 import com.iohaus.asuka.agent.InvestigativeAgent;
+import com.iohaus.asuka.agent.RelateContextService;
 import com.iohaus.asuka.engine.BellmanFordSolver;
 import com.iohaus.asuka.engine.BoundsComputer;
 import com.iohaus.asuka.engine.InterpretationEvaluator;
@@ -138,8 +139,19 @@ class AsukaConfiguration {
     }
 
     @Bean
-    AgentTools agentTools(ExcavationStore excavationStore, ExcavationAnalysis excavationAnalysis) {
-        return new AgentTools(excavationStore, excavationAnalysis);
+    RelateContextService relateContextService(
+            ExcavationStore excavationStore,
+            AnalysisRunStore analysisRunStore,
+            ExcavationAnalysis excavationAnalysis) {
+        return new RelateContextService(excavationStore, analysisRunStore, excavationAnalysis);
+    }
+
+    @Bean
+    AgentTools agentTools(
+            ExcavationStore excavationStore,
+            ExcavationAnalysis excavationAnalysis,
+            RelateContextService relateContextService) {
+        return new AgentTools(excavationStore, excavationAnalysis, relateContextService);
     }
 
     @Bean

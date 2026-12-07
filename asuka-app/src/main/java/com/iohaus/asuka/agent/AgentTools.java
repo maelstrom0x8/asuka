@@ -33,15 +33,87 @@ public final class AgentTools {
 
     private final ExcavationStore excavationStore;
     private final ExcavationAnalysis excavationAnalysis;
+    private final RelateContextService contextService;
+    private final ThreadLocal<List<String>> invokedTools = ThreadLocal.withInitial(ArrayList::new);
 
-    public AgentTools(ExcavationStore excavationStore, ExcavationAnalysis excavationAnalysis) {
+    public AgentTools(
+            ExcavationStore excavationStore,
+            ExcavationAnalysis excavationAnalysis,
+            RelateContextService contextService) {
         this.excavationStore = Objects.requireNonNull(excavationStore, "excavationStore must not be null");
         this.excavationAnalysis = Objects.requireNonNull(excavationAnalysis, "excavationAnalysis must not be null");
+        this.contextService = Objects.requireNonNull(contextService, "contextService must not be null");
+    }
+
+    public void resetInvokedTools() {
+        invokedTools.get().clear();
+    }
+
+    public List<String> drainInvokedTools() {
+        List<String> snapshot = List.copyOf(invokedTools.get());
+        invokedTools.remove();
+        return snapshot;
+    }
+
+    private void recordTool(String name) {
+        List<String> list = invokedTools.get();
+        if (!list.contains(name)) {
+            list.add(name);
+        }
+    }
+
+    @Tool(name = "inspect_graph_schema", description = "Return the excavation graph node labels, relationship types, claim status semantics, and detached association roles.")
+    public ContextBundles.GraphSchemaBundle inspectGraphSchema() {
+        recordTool("inspect_graph_schema");
+        return contextService.inspectGraphSchema();
+    }
+
+    @Tool(name = "explain_chronology", description = "Return the latest AnalysisRun implied bounds for a context alongside its constraining claims, cited field notes, laboratory records, and uncertainties.")
+    public ContextBundles.ChronologyExplanationBundle explainChronology(
+            @ToolParam(description = "Excavation id") String excavationId,
+            @ToolParam(description = "Context id") String contextId) {
+        recordTool("explain_chronology");
+        return contextService.explainChronology(excavationId, contextId);
+    }
+
+    @Tool(name = "trace_evidence", description = "Trace a CONTEXT, RELATION_CLAIM, or ASSOCIATION_CLAIM back to its underlying FieldNote observations and DatedSample lab records.")
+    public ContextBundles.RelatedEvidenceBundle traceEvidence(
+            @ToolParam(description = "Excavation id") String excavationId,
+            @ToolParam(description = "Target type: CONTEXT, RELATION_CLAIM, or ASSOCIATION_CLAIM") String targetType,
+            @ToolParam(description = "Target entity id") String targetId) {
+        recordTool("trace_evidence");
+        return contextService.traceEvidence(excavationId, targetType, targetId);
+    }
+
+    @Tool(name = "find_related_evidence", description = "Retrieve bounded related field notes and claims within 1 to 2 stratigraphic hops of a context.")
+    public ContextBundles.RelatedEvidenceBundle findRelatedEvidence(
+            @ToolParam(description = "Excavation id") String excavationId,
+            @ToolParam(description = "Root context id") String contextId,
+            @ToolParam(description = "Maximum traversal hops (1 or 2)", required = false) Integer maxHops) {
+        recordTool("find_related_evidence");
+        return contextService.findRelatedEvidence(excavationId, contextId, maxHops == null ? 2 : maxHops);
+    }
+
+    @Tool(name = "compare_interpretations", description = "Compare shared and diverging assumptions, statuses, and conflicts between two competing interpretations.")
+    public ContextBundles.InterpretationComparisonBundle compareInterpretations(
+            @ToolParam(description = "Excavation id") String excavationId,
+            @ToolParam(description = "First interpretation id") String interpretationIdA,
+            @ToolParam(description = "Second interpretation id") String interpretationIdB) {
+        recordTool("compare_interpretations");
+        return contextService.compareInterpretations(excavationId, interpretationIdA, interpretationIdB);
+    }
+
+    @Tool(name = "identify_missing_evidence", description = "List undated datable finds, proposed or disputed claims, and detached associations in an excavation.")
+    public ContextBundles.MissingEvidenceBundle identifyMissingEvidence(
+            @ToolParam(description = "Excavation id") String excavationId) {
+        recordTool("identify_missing_evidence");
+        return contextService.identifyMissingEvidence(excavationId);
     }
 
     @Tool(name = "query_excavation_graph", description = "Run a strictly read-only Cypher query against the Relate excavation graph (max 50 rows).")
     public QueryResult queryExcavationGraph(
             @ToolParam(description = "Read-only Cypher MATCH/RETURN query") String cypher) {
+        recordTool("query_excavation_graph");
         try {
             return excavationStore.queryReadOnly(cypher, Map.of(), AGENT_QUERY_ROW_LIMIT);
         } catch (ReadOnlyViolationException e) {
@@ -54,6 +126,7 @@ public final class AgentTools {
             @ToolParam(description = "Excavation id") String excavationId,
             @ToolParam(description = "Optional ConflictSet id for 2-hop expansion", required = false) String conflictSetId,
             @ToolParam(description = "Optional keyword filter", required = false) String keyword) {
+        recordTool("search_field_notes");
         if (conflictSetId != null && !conflictSetId.isBlank()) {
             return excavationStore.findConflictNeighborhoodNotes(conflictSetId);
         }
@@ -82,6 +155,7 @@ public final class AgentTools {
             @ToolParam(description = "RelationClaim or AssociationClaim id to toggle") String claimId,
             @ToolParam(description = "Hypothetical ClaimStatus (PROPOSED, ACCEPTED, DISPUTED, REJECTED)") String newStatus,
             @ToolParam(description = "Optional hypothetical AssociationRole for AssociationClaim", required = false) String newRole) {
+        recordTool("evaluate_counterfactual");
         ExcavationSnapshot snapshot = excavationStore.loadExcavation(excavationId)
                 .orElseThrow(() -> new AgentGuardrailException("Unknown excavation: " + excavationId));
         ClaimStatus status = parseEnum(ClaimStatus.class, newStatus, "newStatus");
@@ -138,6 +212,7 @@ public final class AgentTools {
             @ToolParam(description = "RelationType (ABOVE, CUTS, FILLS, SEALS, EQUIVALENT_INTERVAL, CONTEMPORARY_WITH, CORRELATES_WITH, ABUTS)") String relationType,
             @ToolParam(description = "Existing FieldNote id supporting this proposal") String noteId,
             @ToolParam(description = "Exact verbatim substring quote from the cited FieldNote") String sourceQuote) {
+        recordTool("draft_evidence_proposal");
         if (noteId == null || noteId.isBlank()) {
             throw new AgentGuardrailException("Draft proposal requires an existing FieldNote id");
         }

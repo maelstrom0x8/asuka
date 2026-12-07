@@ -245,6 +245,40 @@ export interface AgentResponse {
   referencedNotes: ConflictNoteHit[];
 }
 
+export type EpistemicLayer =
+  | 'OBSERVATION'
+  | 'ACCEPTED_ASSERTION'
+  | 'PROPOSED_ASSERTION'
+  | 'LAB_RECORD'
+  | 'INTERPRETATION'
+  | 'DERIVED_COMPUTATION';
+
+export interface EvidenceItem {
+  entityId: string;
+  entityType: string;
+  layer: EpistemicLayer;
+  relationshipPath: string;
+  status: string;
+  confidence: string;
+  summary: string;
+  sourceQuote: string;
+  noteId: string;
+}
+
+export interface ChronologyExplanationBundle {
+  excavationId: string;
+  contextId: string;
+  contextCode: string;
+  runId: string;
+  algorithmVersion: string;
+  isFeasible: boolean;
+  bounds: ImpliedBound[];
+  constrainingClaims: EvidenceItem[];
+  supportingObservations: EvidenceItem[];
+  laboratoryRecords: EvidenceItem[];
+  uncertainties: string[];
+}
+
 export interface AddSampleDatePayload {
   sampleId?: string;
   labCode: string | null;

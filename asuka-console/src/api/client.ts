@@ -3,6 +3,7 @@ import {
   parseAgentResponse,
   parseAnalysisRunResult,
   parseBoundDiffRows,
+  parseChronologyExplanation,
   parseConflictNoteHits,
   parseExcavationList,
   parseExcavationRecord,
@@ -19,6 +20,7 @@ import type {
   AnalysisRunSummary,
   AssociationRole,
   BoundDiffRow,
+  ChronologyExplanationBundle,
   ClaimStatus,
   ConflictNoteHit,
   ExcavationRecord,
@@ -257,5 +259,16 @@ export function askInvestigativeAgent(excavationId: string, question: string): P
       body: JSON.stringify({ question }),
     },
     parseAgentResponse,
+  );
+}
+
+export function getContextEvidenceChain(
+  excavationId: string,
+  contextId: string,
+): Promise<ChronologyExplanationBundle> {
+  return requestJson(
+    `/api/excavations/${encodeURIComponent(excavationId)}/contexts/${encodeURIComponent(contextId)}/trace`,
+    { method: 'GET' },
+    parseChronologyExplanation,
   );
 }

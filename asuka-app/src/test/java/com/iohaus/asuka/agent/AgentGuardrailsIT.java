@@ -50,7 +50,8 @@ class AgentGuardrailsIT {
 
             new PhaserJsonImporter(jsonMapper).importFile(fixture, excavationStore);
 
-            AgentTools tools = new AgentTools(excavationStore, analysis);
+            RelateContextService contextService = new RelateContextService(excavationStore, runStore, analysis);
+            AgentTools tools = new AgentTools(excavationStore, analysis, contextService);
             InvestigativeAgent agent = new InvestigativeAgent(
                     Optional.empty(), tools, excavationStore, analysis);
 
@@ -91,6 +92,30 @@ class AgentGuardrailsIT {
             ExcavationSnapshot reloaded = excavationStore.loadExcavation("exc-alder-ridge").orElseThrow();
             assertThat(reloaded.relationClaims())
                     .anyMatch(c -> c.id().equals(proposed.id()) && c.status() == ClaimStatus.PROPOSED);
+
+            ContextBundles.GraphSchemaBundle schema = tools.inspectGraphSchema();
+            assertThat(schema.nodeLabels()).contains("Excavation", "Context", "FieldNote", "AnalysisRun");
+            assertThat(schema.detachedAssociationRoles()).contains("SUSPECTED_INTRUSIVE", "SUSPECTED_RESIDUAL");
+
+            ContextBundles.ChronologyExplanationBundle explanation = tools.explainChronology("exc-alder-ridge", "ctx-101");
+            assertThat(explanation.contextCode()).isEqualTo("C-101");
+            assertThat(explanation.constrainingClaims()).isNotEmpty();
+            assertThat(explanation.laboratoryRecords()).anyMatch(r -> r.entityId().equals("smp-01"));
+
+            ContextBundles.RelatedEvidenceBundle trace = tools.traceEvidence("exc-alder-ridge", "ASSOCIATION_CLAIM", "assoc-01");
+            assertThat(trace.items()).anyMatch(i -> i.entityId().equals("smp-01") && i.layer() == ContextBundles.EpistemicLayer.LAB_RECORD);
+            assertThat(trace.items()).anyMatch(i -> i.entityId().equals("note-01") && i.layer() == ContextBundles.EpistemicLayer.OBSERVATION);
+
+            ContextBundles.RelatedEvidenceBundle related = tools.findRelatedEvidence("exc-alder-ridge", "ctx-102", 2);
+            assertThat(related.items()).anyMatch(i -> i.entityId().equals("note-02"));
+
+            ContextBundles.InterpretationComparisonBundle comparison = tools.compareInterpretations("exc-alder-ridge", "interp-a", "interp-b");
+            assertThat(comparison.onlyInA()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-a");
+            assertThat(comparison.onlyInB()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-b");
+
+            ContextBundles.MissingEvidenceBundle missing = tools.identifyMissingEvidence("exc-alder-ridge");
+            assertThat(missing.undatedDatableFinds()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("find-09");
+            assertThat(missing.detachedAssociations()).extracting(ContextBundles.EvidenceItem::entityId).contains("assoc-04");
         }
     }
 }

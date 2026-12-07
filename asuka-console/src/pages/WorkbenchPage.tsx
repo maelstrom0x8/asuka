@@ -26,6 +26,7 @@ import {
 import { exportOxCalCql } from '../api/client';
 import { usePreferences } from '../preferences';
 import ConflictSpotlight from '../components/ConflictSpotlight';
+import EvidenceChainPanel from '../components/EvidenceChainPanel';
 import InterpretationsPanel from '../components/InterpretationsPanel';
 import RadiocarbonDensity from '../components/RadiocarbonDensity';
 import RevisionHistory from '../components/RevisionHistory';
@@ -400,6 +401,9 @@ export default function WorkbenchPage() {
             </div>
           )}
 
+          {selectedContext && (
+            <EvidenceChainPanel excavationId={workspace.excavation.id} contextId={selectedContext.id} />
+          )}
           <ConflictSpotlight workspace={workspace} />
           <InterpretationsPanel workspace={workspace} />
         </aside>

@@ -1,6 +1,7 @@
 package com.iohaus.asuka.api;
 
 import com.iohaus.asuka.agent.AgentResponse;
+import com.iohaus.asuka.agent.ContextBundles;
 import com.iohaus.asuka.excavation.CalibratedInterval;
 import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.InterpretationStatus;
@@ -173,6 +174,14 @@ class ExcavationResourceIT {
         assertThat(agentReply).isNotNull();
         assertThat(agentReply.online()).isFalse();
         assertThat(agentReply.answer()).contains("interp-a");
+
+        ContextBundles.ChronologyExplanationBundle trace = client.get()
+                .uri("/api/excavations/exc-alder-ridge/contexts/ctx-101/trace")
+                .retrieve()
+                .body(ContextBundles.ChronologyExplanationBundle.class);
+        assertThat(trace).isNotNull();
+        assertThat(trace.contextCode()).isEqualTo("C-101");
+        assertThat(trace.laboratoryRecords()).anyMatch(r -> r.entityId().equals("smp-01"));
     }
 
     @Test

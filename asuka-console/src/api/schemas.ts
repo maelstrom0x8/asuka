@@ -6,6 +6,7 @@ import type {
   AssociationRole,
   BoundDiffRow,
   CalibratedInterval,
+  ChronologyExplanationBundle,
   ClaimStatus,
   ConfidenceLevel,
   ConflictKind,
@@ -16,6 +17,8 @@ import type {
   ConstraintType,
   ContextRecord,
   DatedSampleRecord,
+  EpistemicLayer,
+  EvidenceItem,
   ExcavationRecord,
   ExcavationWorkspace,
   FieldNoteRecord,
@@ -137,6 +140,14 @@ const INTERP_STATUSES: readonly InterpretationStatus[] = [
   'ENTAILED_BY_ACCEPTED_CONSTRAINTS',
 ];
 const ACTION_TYPES: readonly InvestigationActionType[] = ['DATE_UNDATED_FIND', 'REVERIFY_CONTESTED_CLAIM'];
+const EPISTEMIC_LAYERS: readonly EpistemicLayer[] = [
+  'OBSERVATION',
+  'ACCEPTED_ASSERTION',
+  'PROPOSED_ASSERTION',
+  'LAB_RECORD',
+  'INTERPRETATION',
+  'DERIVED_COMPUTATION',
+];
 
 export function parseProblemDetail(status: number, body: unknown): ApiError {
   if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
@@ -463,5 +474,37 @@ export function parseAgentResponse(raw: unknown): AgentResponse {
     answer: asString(o.answer, 'agent.answer'),
     toolsUsed: asArray(o.toolsUsed, 'agent.toolsUsed').map((t) => asString(t, 'agent.tool')),
     referencedNotes: parseConflictNoteHits(o.referencedNotes),
+  };
+}
+
+function parseEvidenceItem(raw: unknown): EvidenceItem {
+  const o = asObject(raw, 'EvidenceItem');
+  return {
+    entityId: asString(o.entityId, 'ev.entityId'),
+    entityType: asString(o.entityType, 'ev.entityType'),
+    layer: asEnum(o.layer, EPISTEMIC_LAYERS, 'ev.layer'),
+    relationshipPath: asString(o.relationshipPath, 'ev.relationshipPath'),
+    status: asString(o.status, 'ev.status'),
+    confidence: asString(o.confidence, 'ev.confidence'),
+    summary: asString(o.summary, 'ev.summary'),
+    sourceQuote: asString(o.sourceQuote, 'ev.sourceQuote'),
+    noteId: asString(o.noteId, 'ev.noteId'),
+  };
+}
+
+export function parseChronologyExplanation(raw: unknown): ChronologyExplanationBundle {
+  const o = asObject(raw, 'ChronologyExplanationBundle');
+  return {
+    excavationId: asString(o.excavationId, 'trace.excavationId'),
+    contextId: asString(o.contextId, 'trace.contextId'),
+    contextCode: asString(o.contextCode, 'trace.contextCode'),
+    runId: asString(o.runId, 'trace.runId'),
+    algorithmVersion: asString(o.algorithmVersion, 'trace.algorithmVersion'),
+    isFeasible: asBoolean(o.isFeasible, 'trace.isFeasible'),
+    bounds: asArray(o.bounds, 'trace.bounds').map(parseImpliedBound),
+    constrainingClaims: asArray(o.constrainingClaims, 'trace.constrainingClaims').map(parseEvidenceItem),
+    supportingObservations: asArray(o.supportingObservations, 'trace.supportingObservations').map(parseEvidenceItem),
+    laboratoryRecords: asArray(o.laboratoryRecords, 'trace.laboratoryRecords').map(parseEvidenceItem),
+    uncertainties: asArray(o.uncertainties, 'trace.uncertainties').map((u) => asString(u, 'trace.uncertainty')),
   };
 }

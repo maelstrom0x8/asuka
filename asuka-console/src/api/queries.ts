@@ -8,6 +8,7 @@ import {
   createExcavation,
   evaluateCounterfactual,
   getConflictNotes,
+  getContextEvidenceChain,
   getExcavationWorkspace,
   getRunDiff,
   importHmdpZip,
@@ -196,6 +197,14 @@ export function useImportHmdp() {
 export function useAskAgent(excavationId: string) {
   return useMutation({
     mutationFn: (question: string) => askInvestigativeAgent(excavationId, question),
+  });
+}
+
+export function useContextEvidenceChain(excavationId: string, contextId: string | undefined) {
+  return useQuery({
+    queryKey: ['context-trace', excavationId, contextId],
+    queryFn: () => getContextEvidenceChain(excavationId, contextId ?? ''),
+    enabled: Boolean(excavationId && contextId),
   });
 }
 
