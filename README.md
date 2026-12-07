@@ -25,7 +25,7 @@ Immutable source records (`FieldNote`, `Find`, `DatedSample`) stay strictly sepa
   - **Primary evidence and stratigraphy:** `Excavation`, `Context`, `LifecycleEvent`, `FieldNote`, `Find`, and `DatedSample`, connected by `HAS_CONTEXT`, `HAS_EVENT`, `HAS_NOTE`, `CONTAINS_FIND`, and `HAS_SAMPLE`.
   - **Reviewable assertions with provenance:** `RelationClaim` (`FROM_CONTEXT`, `TO_CONTEXT`, `CITES_NOTE`) and `AssociationClaim` (`HAS_ASSOCIATION`, `CONSTRAINS_EVENT`, `CITES_NOTE`), plus `Interpretation` nodes (`ASSUMES_RELATION`, `ASSUMES_ASSOCIATION`).
   - **Append-only analysis history:** Each recomputation persists a new immutable `AnalysisRun` node (`SUPERSEDES` the prior run) with a SHA-256 input fingerprint, `ImpliedBound` nodes (`COMPUTED_BOUND`, `FOR_EVENT`), `ConflictSet` nodes (`FOUND_CONFLICT`, `INVOLVES_RELATION`, `INVOLVES_ASSOCIATION`, with stored negative-cycle witnesses), `EVALUATED` interpretation outcomes, and `InvestigationCandidate` rankings (`RANKED_NEXT`, `TARGETS`).
-  - **Connected queries in practice:** Cross-run bound diffs compare `ImpliedBound` nodes across `SUPERSEDES` edges; 2-hop conflict neighborhood traversal expands from a `ConflictSet` through its involved claims and contexts to surface relevant `FieldNote` observations (such as bioturbation or root disturbance near an intrusive find).
+  - **Connected queries in practice:** Cross-run bound diffs compare `ImpliedBound` nodes across `SUPERSEDES` edges; 2-hop conflict neighborhood traversal expands from a `ConflictSet` through its involved claims and contexts to surface relevant `FieldNote` observations (such as bioturbation or root disturbance near an intrusive find); and `GET /api/excavations/{id}/contexts/{contextId}/trace` traces any context's latest derived bounds backward through accepted claims to exact `FieldNote` quotes and `DatedSample` lab records.
 
 ## Architecture
 
@@ -33,7 +33,7 @@ Immutable source records (`FieldNote`, `Find`, `DatedSample`) stay strictly sepa
 | :--- | :--- | :--- |
 | `asuka-core` | Java 25, zero runtime dependencies | Immutable domain records, checked temporal arithmetic, STN builder, Bellman-Ford solver, Johnson APSP bounds, transitive reduction, QuickXplain conflict extraction, interpretation evaluator, and counterfactual next-investigation ranker |
 | `asuka-app` | Java 25, Spring Boot 4.2.0, embedded Relate 1.5.0 | Relate persistence and run history, HMDP and Phaser JSON importers, OxCal CQL exporter, local HTTP/JSON API, and optional guarded investigative AI agent |
-| `asuka-console` | React 19, TypeScript, Vite 8, ELK, D3, Three.js | Interactive excavation workbench with Harris Matrix visualization, conflict spotlight, interpretation evaluator, sample date entry, revision history, and agent drawer |
+| `asuka-console` | React 19, TypeScript, Vite 8, ELK, D3, Three.js | Interactive excavation workbench with Harris Matrix visualization, Evidence Chain inspector, conflict spotlight, interpretation evaluator, multi-interval sample date entry, revision history, and agent drawer |
 
 ## Setup and run
 
@@ -87,7 +87,7 @@ npm run build
 
 ### Optional investigative AI agent
 
-All reasoning, persistence, import/export, and workbench workflows run offline with no API key. To enable the optional investigative agent drawer (which uses strictly read-only graph queries, in-memory counterfactuals, and `PROPOSED`-only claim drafts anchored to exact `FieldNote` quotes):
+All reasoning, persistence, import/export, and workbench workflows run offline with no API key. When configured, the optional investigative agent drawer uses typed, read-only Relate context tools (`inspect_graph_schema`, `explain_chronology`, `trace_evidence`, `find_related_evidence`, `compare_interpretations`, `identify_missing_evidence`, `query_excavation_graph`), in-memory deterministic counterfactuals (`evaluate_counterfactual`), and `PROPOSED`-only claim drafts anchored to exact `FieldNote` quotes (`draft_evidence_proposal`):
 
 ```bash
 export ASUKA_AI_PROVIDER=openai
