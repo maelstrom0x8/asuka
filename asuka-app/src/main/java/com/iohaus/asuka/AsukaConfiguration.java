@@ -9,6 +9,7 @@ import com.iohaus.asuka.engine.NextInvestigationRanker;
 import com.iohaus.asuka.engine.QuickXplainConflictFinder;
 import com.iohaus.asuka.engine.StnGraphBuilder;
 import com.iohaus.asuka.engine.TransitiveReducer;
+import com.iohaus.asuka.io.AsukaFixtureSeeder;
 import com.iohaus.asuka.io.HmdpImporter;
 import com.iohaus.asuka.io.OxCalCqlExporter;
 import com.iohaus.asuka.io.PhaserJsonImporter;
@@ -21,6 +22,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -111,6 +113,23 @@ class AsukaConfiguration {
     @Bean
     HmdpImporter hmdpImporter(JsonMapper jsonMapper) {
         return new HmdpImporter(jsonMapper);
+    }
+
+    @Bean
+    AsukaFixtureSeeder asukaFixtureSeeder(
+            PhaserJsonImporter phaserJsonImporter,
+            ExcavationStore excavationStore,
+            ExcavationAnalysis excavationAnalysis,
+            ConfigurableApplicationContext applicationContext,
+            @Value("${asuka.seed.fixture:}") String fixturePath,
+            @Value("${asuka.seed.exit-after:false}") boolean exitAfter) {
+        return new AsukaFixtureSeeder(
+                phaserJsonImporter,
+                excavationStore,
+                excavationAnalysis,
+                applicationContext,
+                fixturePath,
+                exitAfter);
     }
 
     @Bean

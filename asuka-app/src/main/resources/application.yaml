@@ -18,3 +18,6 @@ server:
 asuka:
   store:
     path: ${ASUKA_STORE_PATH:./data/excavation-store}
+  seed:
+    fixture: ${ASUKA_SEED_FIXTURE:}
+    exit-after: ${ASUKA_SEED_EXIT_AFTER:false}

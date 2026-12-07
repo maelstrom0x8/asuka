@@ -10,6 +10,7 @@ import {
   getConflictNotes,
   getExcavationWorkspace,
   getRunDiff,
+  importHmdpZip,
   importPhaserJson,
   listExcavations,
   listRunHistory,
@@ -176,6 +177,16 @@ export function useImportPhaser() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (rawJson: string) => importPhaserJson(rawJson),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['excavations'] });
+    },
+  });
+}
+
+export function useImportHmdp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => importHmdpZip(file),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['excavations'] });
     },

@@ -12,11 +12,14 @@ import com.iohaus.asuka.excavation.UseLifecycleMode;
 import com.iohaus.asuka.store.ExcavationRecord;
 import com.iohaus.asuka.store.ExcavationSnapshot;
 import com.iohaus.asuka.store.ExcavationStore;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +27,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,6 +39,7 @@ public final class HmdpImporter {
     public static final long MAX_FILE_BYTES = 10L * 1024L * 1024L;
     public static final int MAX_RECORDS = 10_000;
     public static final int MAX_JSON_DEPTH = 32;
+    public static final int MAX_ZIP_ENTRIES = 64;
 
     private final JsonMapper jsonMapper;
     private final long maxFileBytes;
@@ -58,6 +65,81 @@ public final class HmdpImporter {
         ExcavationSnapshot snapshot = parsePackage(packageDir);
         store.saveExcavation(snapshot);
         return snapshot;
+    }
+
+    public ExcavationSnapshot parseZipBytes(byte[] zipBytes) {
+        Objects.requireNonNull(zipBytes, "zipBytes must not be null");
+        if (zipBytes.length == 0) {
+            throw new ImportException("HMDP ZIP payload must not be empty");
+        }
+        if (zipBytes.length > maxFileBytes) {
+            throw new ImportException("HMDP ZIP payload exceeds size limit: " + zipBytes.length + " > " + maxFileBytes);
+        }
+        Path tempDir = null;
+        try {
+            tempDir = Files.createTempDirectory("asuka-hmdp-");
+            Path rootReal = tempDir.toRealPath();
+            int entryCount = 0;
+            long totalDecompressed = 0L;
+            byte[] buffer = new byte[8192];
+
+            try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes), StandardCharsets.UTF_8)) {
+                ZipEntry entry;
+                while ((entry = zis.getNextEntry()) != null) {
+                    entryCount++;
+                    if (entryCount > MAX_ZIP_ENTRIES) {
+                        throw new ImportException("HMDP ZIP entry count exceeds limit of " + MAX_ZIP_ENTRIES);
+                    }
+                    String entryName = entry.getName();
+                    if (entryName == null || entryName.isBlank()) {
+                        throw new ImportException("HMDP ZIP contains blank entry name");
+                    }
+                    Path entryPath = Path.of(entryName);
+                    if (entryPath.isAbsolute()) {
+                        throw new ImportException("Path traversal detected in HMDP ZIP: " + entryName);
+                    }
+                    Path target = rootReal.resolve(entryPath).normalize();
+                    if (!target.startsWith(rootReal)) {
+                        throw new ImportException("Path traversal detected in HMDP ZIP: " + entryName);
+                    }
+                    if (entry.isDirectory()) {
+                        Files.createDirectories(target);
+                        continue;
+                    }
+                    Files.createDirectories(target.getParent());
+                    try (OutputStream out = Files.newOutputStream(target)) {
+                        int read;
+                        while ((read = zis.read(buffer)) != -1) {
+                            totalDecompressed += read;
+                            if (totalDecompressed > maxFileBytes) {
+                                throw new ImportException(
+                                        "HMDP ZIP decompressed size exceeds limit of " + maxFileBytes);
+                            }
+                            out.write(buffer, 0, read);
+                        }
+                    }
+                }
+            }
+            return parsePackage(rootReal);
+        } catch (IOException e) {
+            throw new ImportException("Failed to extract HMDP ZIP package: " + e.getMessage(), e);
+        } finally {
+            if (tempDir != null) {
+                deleteRecursively(tempDir);
+            }
+        }
+    }
+
+    private static void deleteRecursively(Path dir) {
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
+        }
     }
 
     public ExcavationSnapshot parsePackage(Path packageDir) {

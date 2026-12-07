@@ -18,6 +18,7 @@ import com.iohaus.asuka.excavation.FieldNote;
 import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
+import com.iohaus.asuka.io.HmdpImporter;
 import com.iohaus.asuka.io.OxCalCqlExporter;
 import com.iohaus.asuka.io.PhaserJsonImporter;
 import com.iohaus.asuka.store.AnalysisRunResult;
@@ -57,6 +58,7 @@ public final class ExcavationResource {
     private final ExcavationAnalysis excavationAnalysis;
     private final TransitiveReducer transitiveReducer;
     private final PhaserJsonImporter phaserJsonImporter;
+    private final HmdpImporter hmdpImporter;
     private final OxCalCqlExporter oxCalCqlExporter;
     private final AgentTools agentTools;
     private final InvestigativeAgent investigativeAgent;
@@ -67,6 +69,7 @@ public final class ExcavationResource {
             ExcavationAnalysis excavationAnalysis,
             TransitiveReducer transitiveReducer,
             PhaserJsonImporter phaserJsonImporter,
+            HmdpImporter hmdpImporter,
             OxCalCqlExporter oxCalCqlExporter,
             AgentTools agentTools,
             InvestigativeAgent investigativeAgent) {
@@ -75,6 +78,7 @@ public final class ExcavationResource {
         this.excavationAnalysis = Objects.requireNonNull(excavationAnalysis, "excavationAnalysis must not be null");
         this.transitiveReducer = Objects.requireNonNull(transitiveReducer, "transitiveReducer must not be null");
         this.phaserJsonImporter = Objects.requireNonNull(phaserJsonImporter, "phaserJsonImporter must not be null");
+        this.hmdpImporter = Objects.requireNonNull(hmdpImporter, "hmdpImporter must not be null");
         this.oxCalCqlExporter = Objects.requireNonNull(oxCalCqlExporter, "oxCalCqlExporter must not be null");
         this.agentTools = Objects.requireNonNull(agentTools, "agentTools must not be null");
         this.investigativeAgent = Objects.requireNonNull(investigativeAgent, "investigativeAgent must not be null");
@@ -308,6 +312,13 @@ public final class ExcavationResource {
         ExcavationSnapshot snapshot = phaserJsonImporter.parseBytes(payload);
         excavationStore.saveExcavation(snapshot);
         return excavationAnalysis.run(snapshot.excavation().id(), "Phaser JSON import", StnProtocol.DEFAULT);
+    }
+
+    @PostMapping(path = "/imports/hmdp", consumes = "application/zip")
+    public AnalysisRunResult importHmdp(@RequestBody byte[] payload) {
+        ExcavationSnapshot snapshot = hmdpImporter.parseZipBytes(payload);
+        excavationStore.saveExcavation(snapshot);
+        return excavationAnalysis.run(snapshot.excavation().id(), "HMDP ZIP import", StnProtocol.DEFAULT);
     }
 
     @GetMapping(path = "/excavations/{id}/export/oxcal", produces = MediaType.TEXT_PLAIN_VALUE)

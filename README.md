@@ -20,7 +20,7 @@ Immutable source records (`FieldNote`, `Find`, `DatedSample`) stay strictly sepa
 ## How it uses Relate
 
 - **Mode:** directory (`./data/excavation-store`, configurable via `ASUKA_STORE_PATH`)
-- **Why this mode:** Archaeological excavations are edited incrementally over long sessions and require ACID transactions, crash-safe write-ahead logging, and append-only revision history. Directory mode runs embedded inside the single Java process via `ai.relatedb:relate:1.5.0` with no external database server, supports crash-safe persistence across restarts, enforces single-writer transaction discipline, and can export portable single-file `.rl` snapshots via `clone`.
+- **Why this mode:** Archaeological excavations are edited incrementally over long sessions and require ACID transactions, crash-safe write-ahead logging, checkpointing, and append-only revision history. Directory mode runs embedded inside the single Java process via `ai.relatedb:relate:1.5.0` with no external database server, supports crash-safe persistence across restarts, and enforces single-writer transaction discipline.
 - **What the graph models:**
   - **Primary evidence and stratigraphy:** `Excavation`, `Context`, `LifecycleEvent`, `FieldNote`, `Find`, and `DatedSample`, connected by `HAS_CONTEXT`, `HAS_EVENT`, `HAS_NOTE`, `CONTAINS_FIND`, and `HAS_SAMPLE`.
   - **Reviewable assertions with provenance:** `RelationClaim` (`FROM_CONTEXT`, `TO_CONTEXT`, `CITES_NOTE`) and `AssociationClaim` (`HAS_ASSOCIATION`, `CONSTRAINS_EVENT`, `CITES_NOTE`), plus `Interpretation` nodes (`ASSUMES_RELATION`, `ASSUMES_ASSOCIATION`).
@@ -50,11 +50,19 @@ Immutable source records (`FieldNote`, `Find`, `DatedSample`) stay strictly sepa
 
 ### 2. Start the backend API and embedded Relate store
 
+To start with the bundled Alder Ridge demonstration excavation seeded deterministically into `./data/excavation-store` (idempotent if already seeded):
+
+```bash
+ASUKA_SEED_FIXTURE=fixtures/alder-ridge/excavation.json ./mvnw -pl asuka-app spring-boot:run
+```
+
+To start with an empty store instead, omit `ASUKA_SEED_FIXTURE`:
+
 ```bash
 ./mvnw -pl asuka-app spring-boot:run
 ```
 
-The API listens on `http://localhost:8080` (override with `PORT`) and opens the Relate directory store at `./data/excavation-store` (override with `ASUKA_STORE_PATH`).
+The API binds to `127.0.0.1:8080` by default (override with `SERVER_ADDRESS` and `PORT`) and opens the Relate directory store at `./data/excavation-store` (override with `ASUKA_STORE_PATH`).
 
 ### 3. Start the web console
 
@@ -91,5 +99,6 @@ export OPENAI_BASE_URL=https://api.openai.com
 ## Where the data lives
 
 - Persistent embedded Relate directory store: `./data/excavation-store` (created automatically on first run, or configured via `ASUKA_STORE_PATH`).
-- Excavations can be created directly in the workbench (`/excavations`), imported via the console (`/imports`), or uploaded via `POST /api/imports/phaser`.
+- Canonical demonstration fixture: `fixtures/alder-ridge/excavation.json` (CC0-1.0), seeded deterministically with `ASUKA_SEED_FIXTURE=fixtures/alder-ridge/excavation.json`.
+- Excavations can be created directly in the workbench (`/excavations`), imported via the console (`/imports`), or uploaded via `POST /api/imports/phaser` (JSON) and `POST /api/imports/hmdp` (ZIP).
 - Valid, feasible excavations can be exported to OxCal CQL via `GET /api/excavations/{id}/export/oxcal` (`R_Date` is emitted only when both `labCode` and `rawMeasurement` are present).

@@ -221,6 +221,18 @@ export function importPhaserJson(rawJson: string): Promise<AnalysisRunResult> {
   );
 }
 
+export function importHmdpZip(file: File): Promise<AnalysisRunResult> {
+  return requestJson(
+    '/api/imports/hmdp',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: file,
+    },
+    parseAnalysisRunResult,
+  );
+}
+
 export async function exportOxCalCql(excavationId: string): Promise<string> {
   const response = await fetch(`/api/excavations/${encodeURIComponent(excavationId)}/export/oxcal`);
   const text = await response.text();

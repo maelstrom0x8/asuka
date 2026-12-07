@@ -14,11 +14,14 @@ import com.iohaus.asuka.excavation.RelationClaim;
 import com.iohaus.asuka.excavation.RelationType;
 import com.iohaus.asuka.store.ExcavationRecord;
 import com.iohaus.asuka.store.ExcavationSnapshot;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
@@ -345,5 +348,54 @@ class ImportersAndExporterTest {
         assertThatThrownBy(() -> hmdpImporter.parsePackage(badHmdp))
                 .isInstanceOf(ImportException.class)
                 .hasMessageContaining("verbatim substring");
+    }
+
+    @Test
+    void hmdpZipImporterExtractsValidArchiveAndRejectsZipSlip() throws Exception {
+        HmdpImporter importer = new HmdpImporter(jsonMapper);
+
+        ByteArrayOutputStream validBuf = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(validBuf, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("datapackage.json"));
+            zos.write("""
+                    {
+                      "name": "site-zip",
+                      "title": "Zip Site",
+                      "licenses": [{"name": "CC0-1.0"}],
+                      "resources": [
+                        {"name": "contexts", "path": "contexts.csv"},
+                        {"name": "notes", "path": "notes.csv"},
+                        {"name": "relations", "path": "relations.csv"}
+                      ]
+                    }
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("contexts.csv"));
+            zos.write("id,code,trench,contextType,description\nc1,C-1,T1,DEPOSIT,lower\nc2,C-2,T1,DEPOSIT,upper\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("notes.csv"));
+            zos.write("id,contextId,author,recordedAt,text\nn1,c2,E,2026-06-15T10:00:00Z,\"C-2 overlies C-1\"\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("relations.csv"));
+            zos.write("id,fromContextId,toContextId,relationType,status,confidence,noteId,sourceQuote,recordedBy\nr1,c2,c1,ABOVE,ACCEPTED,HIGH,n1,\"C-2 overlies C-1\",E\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        ExcavationSnapshot snapshot = importer.parseZipBytes(validBuf.toByteArray());
+        assertThat(snapshot.excavation().id()).isEqualTo("site-zip");
+        assertThat(snapshot.contexts()).hasSize(2);
+        assertThat(snapshot.relationClaims()).hasSize(1);
+
+        ByteArrayOutputStream evilBuf = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(evilBuf, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("../escape.txt"));
+            zos.write("evil".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        assertThatThrownBy(() -> importer.parseZipBytes(evilBuf.toByteArray()))
+                .isInstanceOf(ImportException.class)
+                .hasMessageContaining("Path traversal");
     }
 }
