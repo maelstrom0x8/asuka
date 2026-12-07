@@ -473,7 +473,7 @@ public final class AnalysisRunStore {
         if (res.rows().isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(parseConflictSetRow(res.rows().getFirst()));
+        return Optional.of(parseConflictSetRow(conn, res.rows().getFirst()));
     }
 
     private Optional<ConflictSet> loadConflictSetById(Database.Connection conn, String conflictSetId) {
@@ -487,25 +487,57 @@ public final class AnalysisRunStore {
         if (res.rows().isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(parseConflictSetRow(res.rows().getFirst()));
+        return Optional.of(parseConflictSetRow(conn, res.rows().getFirst()));
     }
 
-    private ConflictSet parseConflictSetRow(List<Object> row) {
+    private ConflictSet parseConflictSetRow(Database.Connection conn, List<Object> row) {
+        String conflictSetId = ExcavationStore.asString(row.get(0));
         String involvedJson = ExcavationStore.asString(row.get(4));
         String witnessJson = ExcavationStore.asString(row.get(5));
         List<ProvenanceRef> involved = involvedJson.isBlank()
-                ? List.of()
+                ? loadInvolvedClaimsFromEdges(conn, conflictSetId)
                 : jsonMapper.readValue(involvedJson, PROVENANCE_LIST_TYPE);
         List<ConflictWitnessEdge> witness = witnessJson.isBlank()
                 ? List.of()
                 : jsonMapper.readValue(witnessJson, WITNESS_LIST_TYPE);
         return new ConflictSet(
-                ExcavationStore.asString(row.get(0)),
+                conflictSetId,
                 ConflictMinimality.valueOf(ExcavationStore.asString(row.get(1))),
                 ConflictKind.valueOf(ExcavationStore.asString(row.get(2))),
                 involved,
                 ExcavationStore.asString(row.get(3)),
                 witness);
+    }
+
+    private static List<ProvenanceRef> loadInvolvedClaimsFromEdges(Database.Connection conn, String conflictSetId) {
+        List<ProvenanceRef> refs = new ArrayList<>();
+        Database.Result rels = conn.query(
+                """
+                MATCH (:ConflictSet {id: $csId})-[:INVOLVES_RELATION]->(r:RelationClaim)
+                RETURN r.id, r.relationType
+                ORDER BY r.id
+                """,
+                Map.of("csId", conflictSetId));
+        for (List<Object> row : rels.rows()) {
+            refs.add(new ProvenanceRef(
+                    ExcavationStore.asString(row.get(0)),
+                    SourceKind.RELATION_CLAIM,
+                    ExcavationStore.asString(row.get(1))));
+        }
+        Database.Result assocs = conn.query(
+                """
+                MATCH (:ConflictSet {id: $csId})-[:INVOLVES_ASSOCIATION]->(a:AssociationClaim)
+                RETURN a.id, a.constraintType
+                ORDER BY a.id
+                """,
+                Map.of("csId", conflictSetId));
+        for (List<Object> row : assocs.rows()) {
+            refs.add(new ProvenanceRef(
+                    ExcavationStore.asString(row.get(0)),
+                    SourceKind.ASSOCIATION_CLAIM,
+                    ExcavationStore.asString(row.get(1))));
+        }
+        return List.copyOf(refs);
     }
 
     private List<InterpretationOutcome> loadInterpretationOutcomes(Database.Connection conn, String runId) {
