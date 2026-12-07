@@ -103,7 +103,7 @@ public final class AgentTools {
         return contextService.compareInterpretations(excavationId, interpretationIdA, interpretationIdB);
     }
 
-    @Tool(name = "identify_missing_evidence", description = "List undated datable finds, proposed or disputed claims, and detached associations in an excavation.")
+    @Tool(name = "identify_missing_evidence", description = "Return ranked next-investigation candidates from the latest AnalysisRun alongside undated datable finds (with context IDs and field note citations), proposed or disputed claims, and detached associations.")
     public ContextBundles.MissingEvidenceBundle identifyMissingEvidence(
             @ToolParam(description = "Excavation id") String excavationId) {
         recordTool("identify_missing_evidence");

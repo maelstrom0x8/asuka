@@ -225,8 +225,13 @@ class AgentGuardrailsIT {
             assertThat(comparison.onlyInB()).extracting(ContextBundles.EvidenceItem::entityId).containsExactly("rel-theory-b");
 
             ContextBundles.MissingEvidenceBundle missing = tools.identifyMissingEvidence("exc-alder-ridge");
+            assertThat(missing.rankedInvestigations())
+                    .anyMatch(i -> i.entityId().equals("find-09") && i.status().equals("RANK_1"));
             assertThat(missing.undatedDatableFinds())
-                    .anyMatch(i -> i.entityId().equals("find-09") && i.status().equals("UNDATED"))
+                    .anyMatch(i -> i.entityId().equals("find-09")
+                            && i.status().equals("UNDATED")
+                            && i.relationshipPath().contains("ctx-202")
+                            && i.noteId().equals("note-04"))
                     .anyMatch(i -> i.entityId().equals("find-04") && i.status().equals("RECORD_ONLY_SAMPLE"));
             assertThat(missing.detachedAssociations()).extracting(ContextBundles.EvidenceItem::entityId).contains("assoc-04");
 

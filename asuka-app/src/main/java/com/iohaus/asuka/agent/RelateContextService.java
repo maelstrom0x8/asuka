@@ -21,6 +21,7 @@ import com.iohaus.asuka.excavation.ImpliedBound;
 import com.iohaus.asuka.excavation.TemporalArithmetic;
 import com.iohaus.asuka.excavation.Interpretation;
 import com.iohaus.asuka.excavation.InterpretationOutcome;
+import com.iohaus.asuka.excavation.InvestigationCandidate;
 import com.iohaus.asuka.excavation.LifecycleStage;
 import com.iohaus.asuka.excavation.ProvenanceRef;
 import com.iohaus.asuka.excavation.RelationClaim;
@@ -608,8 +609,30 @@ public final class RelateContextService {
 
     public ContextBundles.MissingEvidenceBundle identifyMissingEvidence(String excavationId) {
         ExcavationSnapshot snapshot = loadSnapshot(excavationId);
+        AnalysisRunResult latest = resolveLatestAnalysis(snapshot);
         Map<String, Context> ctxById = indexContexts(snapshot);
         Map<String, DatedSample> samplesById = indexSamples(snapshot);
+        Map<String, FieldNote> firstNoteByContextId = new HashMap<>();
+        for (FieldNote note : snapshot.fieldNotes()) {
+            firstNoteByContextId.putIfAbsent(note.contextId(), note);
+        }
+
+        List<ContextBundles.EvidenceItem> ranked = new ArrayList<>();
+        int rank = 1;
+        for (InvestigationCandidate candidate : latest.rankedInvestigations()) {
+            ranked.add(new ContextBundles.EvidenceItem(
+                    candidate.targetId(),
+                    "InvestigationCandidate",
+                    ContextBundles.EpistemicLayer.DERIVED_COMPUTATION,
+                    "rank #" + rank + " " + candidate.actionType().name() + " -> " + candidate.targetId(),
+                    "RANK_" + rank,
+                    "MIN_ELIMINATED_" + candidate.minEliminated(),
+                    candidate.targetLabel() + " (minEliminated=" + candidate.minEliminated()
+                            + ", avgEliminated=" + String.format("%.2f", candidate.avgEliminated()) + ")",
+                    "",
+                    ""));
+            rank++;
+        }
 
         Set<String> anySampleFindIds = new HashSet<>();
         for (DatedSample s : snapshot.datedSamples()) {
@@ -629,16 +652,20 @@ public final class RelateContextService {
         for (Find find : snapshot.finds()) {
             if (find.isDatable() && !admissiblyDatedFindIds.contains(find.id())) {
                 String datingStatus = anySampleFindIds.contains(find.id()) ? "RECORD_ONLY_SAMPLE" : "UNDATED";
+                FieldNote contextNote = firstNoteByContextId.get(find.contextId());
+                String noteId = contextNote == null ? "" : contextNote.id();
+                String quote = contextNote == null ? find.notes() : contextNote.text();
                 undatedFinds.add(new ContextBundles.EvidenceItem(
                         find.id(),
                         "Find",
                         ContextBundles.EpistemicLayer.OBSERVATION,
-                        codeOf(ctxById, find.contextId()) + " -[:CONTAINS_FIND]-> " + find.code(),
+                        find.contextId() + " (" + codeOf(ctxById, find.contextId()) + ") -[:CONTAINS_FIND]-> "
+                                + find.id() + " (" + find.code() + ")",
                         datingStatus,
                         "DATABLE",
-                        find.code() + " (" + find.material() + ")",
-                        find.notes(),
-                        ""));
+                        find.code() + " (" + find.material() + "): " + find.notes(),
+                        quote,
+                        noteId));
             }
         }
 
@@ -679,6 +706,7 @@ public final class RelateContextService {
 
         return new ContextBundles.MissingEvidenceBundle(
                 excavationId,
+                List.copyOf(ranked),
                 List.copyOf(undatedFinds),
                 List.copyOf(contested),
                 List.copyOf(detached));

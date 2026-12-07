@@ -92,6 +92,7 @@ public final class ContextBundles {
 
     public record MissingEvidenceBundle(
             String excavationId,
+            List<EvidenceItem> rankedInvestigations,
             List<EvidenceItem> undatedDatableFinds,
             List<EvidenceItem> contestedOrProposedClaims,
             List<EvidenceItem> detachedAssociations) {
