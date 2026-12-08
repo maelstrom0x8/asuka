@@ -22,7 +22,12 @@ asuka-console/node_modules
 !.vscode/extensions.json
 !.vscode/*.code-snippets
 !*.code-workspace
-data
+data/*
+!data/excavation-store/
+data/excavation-store/.relate.lock
+data/excavation-store/.relate.writer
+data/excavation-store/wal/.relate.lock
+data/excavation-store/wal/.relate.writer
 
 # Built Visual Studio Code Extensions
 *.vsix
