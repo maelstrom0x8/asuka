@@ -1,29 +1,29 @@
 # ASUKA
 ![Asuka](./asuka.svg)
 
-Local-first archaeological stratigraphy and chronological reasoning engine built on embedded Relate, Java 25, and React.
+Local-first archaeological stratigraphy and chronological reasoning engine built on Relate.
 
 ## Use case
 
-Archaeological excavations combine two kinds of evidence that are recorded separately and often contradict each other: stratigraphic relationships observed in the trench (such as one deposit sealing or cutting another) and absolute dating measurements (such as calibrated radiocarbon ranges or numismatic typology).
+Archaeological excavations record two separate kinds of evidence that often contradict each other: stratigraphic relationships observed in the trench (such as one deposit sealing or cutting another) and absolute dating measurements (such as calibrated radiocarbon ranges or coin typology).
 
-The relationships that matter are the chains linking primary observations (`FieldNote`, `Find`, `DatedSample`) to human-reviewed assertions (`RelationClaim`, `AssociationClaim`), competing site theories (`Interpretation`), and append-only computational derivations (`AnalysisRun`, `ImpliedBound`, `ConflictSet`, `InvestigationCandidate`). When a new lab date or stratigraphic observation creates a chronological contradiction, archaeologists need to know:
+Asuka connects primary field observations (`FieldNote`, `Find`, `DatedSample`), human-reviewed assertions (`RelationClaim`, `AssociationClaim`), competing site theories (`Interpretation`), and saved analysis results (`AnalysisRun`, `ImpliedBound`, `ConflictSet`, `InvestigationCandidate`) in one graph. When a new date or stratigraphic observation creates a contradiction, Asuka helps archaeologists answer three questions:
 
-1. Which minimal set of claims causes the contradiction, and which original field observations explain those contexts.
-2. Which competing site interpretations remain consistent with the accepted evidence, which are ruled out, and which are already entailed.
-3. Which undated find or contested claim will eliminate the most competing interpretations next.
+1. Which minimal set of claims causes the contradiction, and what do the original field notes say about those contexts?
+2. Which competing site interpretations remain consistent with the accepted evidence, and which are ruled out?
+3. Which undated find or contested claim will separate the surviving interpretations best?
 
-Asuka translates accepted constraints into a Simple Temporal Network (STN), computes tightest implied date windows via all-pairs shortest paths, extracts inclusion-minimal conflicts (QuickXplain with bounded global-minimum certification and Bellman-Ford negative-cycle witnesses), traces transitive bound provenance paths back to source records, evaluates competing interpretations, and ranks next investigations using counterfactual STN feasibility. Marking a sample association as `SUSPECTED_INTRUSIVE` or `SUSPECTED_RESIDUAL` detaches its temporal constraint from the solver while preserving the find, measurement, and provenance intact.
+Accepted constraints are solved with a Simple Temporal Network (STN) to compute tightest implied date windows, isolate minimal conflicts (QuickXplain + Bellman-Ford negative-cycle witnesses), trace bounds back to source quotes and lab records, and rank next investigations by counterfactual feasibility. Marking a sample association as intrusive or residual detaches its constraint from the solver without deleting the find or its measurement.
 
 ## How it uses Relate
 
 - **Mode:** directory
-- **Why this mode:** Archaeological excavations are edited incrementally over long sessions and require ACID transactions, crash-safe write-ahead logging, checkpointing, and append-only revision history. Directory mode runs embedded inside the single Java 25 process via `ai.relatedb:relate:1.5.0` with no external database server, supports crash-safe persistence across restarts, and enforces single-writer transaction discipline.
+- **Why this mode:** Excavation records evolve incrementally across long sessions and need ACID transactions, crash-safe write-ahead logging, checkpointing, and append-only revision history. Directory mode runs embedded in-process (`ai.relatedb:relate:1.5.0`) with no external database server and enforces single-writer transaction discipline.
 - **What the graph models:**
-  - **Primary evidence and stratigraphy:** `Excavation`, `Context`, `LifecycleEvent`, `FieldNote`, `Find`, and `DatedSample`, connected by `HAS_CONTEXT`, `HAS_EVENT`, `HAS_NOTE`, `CONTAINS_FIND`, and `HAS_SAMPLE`.
-  - **Reviewable assertions with provenance:** `RelationClaim` (`FROM_CONTEXT`, `TO_CONTEXT`, `CITES_NOTE`) and `AssociationClaim` (`HAS_ASSOCIATION`, `CONSTRAINS_EVENT`, `CITES_NOTE`), plus `Interpretation` nodes (`ASSUMES_RELATION`, `ASSUMES_ASSOCIATION`).
-  - **Append-only analysis history:** Each recomputation persists a new immutable `AnalysisRun` node (`SUPERSEDES` the prior run) with a SHA-256 input fingerprint and immutable input snapshot, `ImpliedBound` nodes (`COMPUTED_BOUND`, `FOR_EVENT`), `ConflictSet` nodes (`FOUND_CONFLICT`, `INVOLVES_RELATION`, `INVOLVES_ASSOCIATION`, with negative-cycle witnesses), `EVALUATED` interpretation outcomes, and `InvestigationCandidate` rankings (`RANKED_NEXT`, `TARGETS`).
-  - **Connected queries in practice:** Cross-run bound diffs compare `ImpliedBound` nodes across `SUPERSEDES` edges; 2-hop conflict neighborhood traversal expands from a `ConflictSet` through its involved claims and contexts to separate directly cited notes from contextual `FieldNote` observations; and `GET /api/excavations/{id}/contexts/{contextId}/trace` reconstructs transitive bound provenance paths from the latest `AnalysisRun` back to exact `FieldNote` quotes and `DatedSample` lab records.
+  - **Field evidence:** `Excavation`, `Context`, `LifecycleEvent`, `FieldNote`, `Find`, and `DatedSample` (`HAS_CONTEXT`, `HAS_EVENT`, `HAS_NOTE`, `CONTAINS_FIND`, `HAS_SAMPLE`).
+  - **Assertions and interpretations:** `RelationClaim` (`FROM_CONTEXT`, `TO_CONTEXT`, `CITES_NOTE`), `AssociationClaim` (`HAS_ASSOCIATION`, `CONSTRAINS_EVENT`, `CITES_NOTE`), and `Interpretation` (`ASSUMES_RELATION`, `ASSUMES_ASSOCIATION`).
+  - **Analysis history:** Append-only `AnalysisRun` nodes (`SUPERSEDES` prior runs) storing `ImpliedBound`, `ConflictSet`, `EVALUATED` interpretation outcomes, and `InvestigationCandidate` rankings.
+  - **Connected queries:** Cross-run bound diffs across `SUPERSEDES` edges, 2-hop conflict neighborhood note expansion, and full evidence-chain tracing (`GET /api/excavations/{id}/contexts/{contextId}/trace`) backing both the UI and the AI agent's read-only graph tools.
 
 ## Setup and run
 
@@ -31,25 +31,29 @@ Asuka translates accepted constraints into a Simple Temporal Network (STN), comp
 
 - JDK 25
 - Node.js 20.12+ and npm
+- An OpenAI API key for the AI agent (core temporal reasoning and UI also work offline without one)
 
-### 1. Start the backend against the committed Relate store
+### 1. Start the backend
 
-Because `data/excavation-store/` is committed in this repository with the seeded Alder Ridge excavation and baseline `AnalysisRun`, starting the backend opens directly to a populated, queryable graph:
+The repository includes a pre-seeded store at `data/excavation-store/` containing the Alder Ridge excavation and its baseline analysis run. Configure the AI agent and start the API:
 
 ```bash
+export ASUKA_AI_PROVIDER=openai
+export OPENAI_API_KEY=your-key
+export OPENAI_BASE_URL=https://api.openai.com/v1
 ./mvnw -pl asuka-app spring-boot:run
 ```
 
-To reset and re-seed `data/excavation-store/` deterministically from the canonical fixture at any time:
+The API listens on `127.0.0.1:8080` by default (`SERVER_ADDRESS`, `PORT`, and `ASUKA_STORE_PATH` are configurable). The AI agent reads the graph through bounded read-only tools, evaluates counterfactuals in memory, and writes claim drafts strictly as `PROPOSED` for human review.
+
+To reset and re-seed the store from the Alder Ridge fixture:
 
 ```bash
 rm -rf data/excavation-store
 ASUKA_SEED_FIXTURE=fixtures/alder-ridge/excavation.json ./mvnw -pl asuka-app spring-boot:run
 ```
 
-The API binds to `127.0.0.1:8080` by default (override with `SERVER_ADDRESS` and `PORT`) and opens `./data/excavation-store` (override with `ASUKA_STORE_PATH`).
-
-Prebuilt Linux native binaries (`linux-amd64`, `linux-arm64`) are also published under GitHub Releases, and a multi-arch native container image is published at `ghcr.io/maelstrom0x8/asuka:latest`.
+Prebuilt Linux native binaries (`linux-amd64`, `linux-arm64`) are published under GitHub Releases, and a multi-arch container image is available at `ghcr.io/maelstrom0x8/asuka:latest`.
 
 ### 2. Start the web console
 
@@ -61,28 +65,17 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173/excavations/exc-alder-ridge`. Vite proxies `/api` requests to `http://127.0.0.1:8080`.
+Open `http://localhost:5173/excavations/exc-alder-ridge`.
 
-### 3. Verify backend and console tests
+### 3. Run tests
 
 ```bash
 ./mvnw verify
 cd asuka-console && npm run lint && npm run test && npm run build
 ```
 
-### Optional investigative AI agent
-
-All reasoning, persistence, import/export, and workbench workflows run 100% offline with no API key. When configured, the optional investigative agent drawer uses typed, read-only Relate context tools (`inspect_graph_schema`, `explain_chronology`, `trace_evidence`, `find_related_evidence`, `compare_interpretations`, `identify_missing_evidence`, `query_excavation_graph`), in-memory deterministic counterfactuals (`evaluate_counterfactual`), and `PROPOSED`-only claim drafts anchored to exact `FieldNote` quotes (`draft_evidence_proposal`):
-
-```bash
-export ASUKA_AI_PROVIDER=openai
-export OPENAI_API_KEY=your-key
-export OPENAI_BASE_URL=https://api.openai.com/v1
-./mvnw -pl asuka-app spring-boot:run
-```
-
 ## Where the data lives
 
-- **Committed persistent Relate directory store:** `data/excavation-store/` (contains the seeded Alder Ridge excavation `exc-alder-ridge`, 8 contexts, 4 field notes, 4 finds, 3 dated samples, 8 stratigraphic relation claims, 3 association claims, 2 competing interpretations, and the baseline `AnalysisRun`; configurable via `ASUKA_STORE_PATH`).
-- **Canonical demonstration fixture:** `fixtures/alder-ridge/excavation.json` (CC0-1.0), used for deterministic seeding via `ASUKA_SEED_FIXTURE=fixtures/alder-ridge/excavation.json`.
-- **Import and export:** Excavations can be created in the workbench (`/excavations`), imported in the console (`/imports`) or via `POST /api/imports/phaser` (JSON) and `POST /api/imports/hmdp` (ZIP), and exported to OxCal CQL via `GET /api/excavations/{id}/export/oxcal` (`R_Date` is emitted only when both `labCode` and `rawMeasurement` are present).
+- **Persistent store (committed in this repo):** `data/excavation-store/` (seeded with `exc-alder-ridge`: 8 contexts, 4 field notes, 4 finds, 3 dated samples, 8 relation claims, 3 association claims, 2 competing interpretations, and the baseline `AnalysisRun`).
+- **Source fixture:** `fixtures/alder-ridge/excavation.json` (CC0-1.0).
+- **Import and export:** Create excavations in `/excavations`, import Phaser JSON (`POST /api/imports/phaser`) or HMDP ZIP (`POST /api/imports/hmdp`) in `/imports`, and export conflict-free chronologies to OxCal CQL (`GET /api/excavations/{id}/export/oxcal`).
