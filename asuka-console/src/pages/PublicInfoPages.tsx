@@ -123,7 +123,7 @@ export function ChangelogPage() {
             <li>Interactive Harris Matrix across trenches with conflict path highlighting and stratigraphic cones.</li>
             <li>Chronology workspace with calibrated radiocarbon ranges, competing interpretations, and next-sample ranking.</li>
             <li>Immutable revision history with before/after context date-window diffs.</li>
-            <li>Goal-directed investigative Agent with before/after simulation sandbox and proposal review queue.</li>
+            <li>AI Agent with before/after simulation sandbox and proposal review queue.</li>
           </ul>
         </section>
       </main>

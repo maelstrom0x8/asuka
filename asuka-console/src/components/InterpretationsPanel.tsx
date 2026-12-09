@@ -4,7 +4,12 @@ import type { AssociationRole, ConstraintType, ExcavationWorkspace, LifecycleSta
 import { useAddSampleDate } from '../api/queries';
 import { usePreferences } from '../preferences';
 import { formatYearBound } from './matrixLayout';
-import { formatInterpretationStatus } from './domainLabels';
+import {
+  formatAssociationRole,
+  formatClaimStatus,
+  formatInterpretationStatus,
+  formatRelationType,
+} from './domainLabels';
 import {
   createEmptySampleDraft,
   validateSampleFormDraft,
@@ -160,13 +165,12 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
 
           {isClaimReverification && (
             <div className="ak-muted-sm" style={{ marginTop: 8 }}>
-              Re-verify contested claim{' '}
-              <span className="mono">{topCandidate.targetId}</span>
+              Re-verify contested{' '}
               {targetRelationClaim
-                ? ` (${targetRelationClaim.relationType}, status ${targetRelationClaim.status})`
+                ? `relation (${formatRelationType(targetRelationClaim.relationType).toLowerCase()}, ${formatClaimStatus(targetRelationClaim.status).toLowerCase()})`
                 : targetAssociationClaim
-                  ? ` (${targetAssociationClaim.associationRole}, status ${targetAssociationClaim.status})`
-                  : ''}
+                  ? `sample association (${formatAssociationRole(targetAssociationClaim.associationRole).toLowerCase()}, ${formatClaimStatus(targetAssociationClaim.status).toLowerCase()})`
+                  : 'claim'}
               {' '}using field documentation before updating its status.
             </div>
           )}
@@ -353,7 +357,7 @@ export default function InterpretationsPanel({ workspace }: { workspace: Excavat
                   checked={draft.isConservativeHull}
                   onChange={(e) => setDraft((prev) => ({ ...prev, isConservativeHull: e.target.checked }))}
                 />
-                <span>Certify interval span as a conservative hull admissible for temporal solving</span>
+                <span>Use full calibrated span to constrain site chronology</span>
               </label>
 
               <label className="ak-field">

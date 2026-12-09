@@ -421,15 +421,21 @@ export default function WorkbenchPage() {
         <motion.button
           type="button"
           className="ak-agent-fab"
-          onClick={() => setAgentOpen(true)}
+          disabled={!workspace.agentOnline}
+          onClick={() => {
+            if (workspace.agentOnline) {
+              setAgentOpen(true);
+            }
+          }}
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          whileHover={{ y: -2 }}
-          aria-label="Open Investigative Agent"
+          whileHover={workspace.agentOnline ? { y: -2 } : undefined}
+          aria-label={workspace.agentOnline ? 'Open AI Agent' : 'AI Agent unavailable'}
+          title={workspace.agentOnline ? 'Open AI Agent' : 'AI Agent unavailable'}
         >
           <Bot size={16} />
           <span>Agent</span>
-          {(!isFeasible || pendingProposals > 0) && <span className="ak-agent-fab-dot" />}
+          {workspace.agentOnline && (!isFeasible || pendingProposals > 0) && <span className="ak-agent-fab-dot" />}
         </motion.button>
       )}
 

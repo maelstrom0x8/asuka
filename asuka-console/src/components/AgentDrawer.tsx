@@ -115,7 +115,7 @@ export default function AgentDrawer({
     if (!effectiveAssoc) return;
     const nextRole: AssociationRole =
       effectiveAssoc.associationRole === 'SUSPECTED_INTRUSIVE'
-        ? 'USE_PHASE_DEPOSIT'
+        ? (effectiveAssoc.previousActiveRole ?? 'USE_PHASE_DEPOSIT')
         : 'SUSPECTED_INTRUSIVE';
     cfMutation.mutate(
       { claimId: effectiveAssoc.id, newStatus: 'ACCEPTED', newRole: nextRole },
@@ -149,26 +149,18 @@ export default function AgentDrawer({
   return (
     <AnimatePresence>
       {open && (
-        <>
-          <motion.div
-            className="ak-drawer-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.aside
-            className="ak-drawer"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-            aria-label="Investigative Agent"
-          >
-            <div className="ak-drawer-head">
-              <div className="ak-toolbar-group">
-                <Bot size={16} color="#ddf13e" />
-                <span>Investigative Agent</span>
+        <motion.aside
+          className="ak-drawer"
+          initial={{ x: '100%' }}
+          animate={{ x: 0 }}
+          exit={{ x: '100%' }}
+          transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+          aria-label="AI Agent"
+        >
+          <div className="ak-drawer-head">
+            <div className="ak-toolbar-group">
+              <Bot size={16} color="#ddf13e" />
+              <span>AI Agent</span>
                 <span className={workspace.agentOnline ? 'ak-status-ok' : 'ak-muted-sm'}>
                   {workspace.agentOnline ? 'Active' : 'Offline'}
                 </span>
@@ -398,8 +390,7 @@ export default function AgentDrawer({
                 )}
               </section>
             </div>
-          </motion.aside>
-        </>
+        </motion.aside>
       )}
     </AnimatePresence>
   );

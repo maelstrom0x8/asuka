@@ -91,8 +91,35 @@ export function formatLifecycleStage(stage: LifecycleStage): string {
   }
 }
 
+export function formatObservationStatus(status: string): string {
+  switch (status) {
+    case 'DIRECTLY_CITED':
+      return 'Cited';
+    case 'CONTEXT_ONLY':
+      return 'Context note';
+    default:
+      return 'Field note';
+  }
+}
+
+export function formatSampleAdmissibility(status: string): string {
+  return status === 'ADMISSIBLE' ? 'Active date' : 'Reference only';
+}
+
 export function formatAgentStep(toolName: string): string {
   switch (toolName) {
+    case 'inspect_graph_schema':
+      return 'Reviewed site record structure';
+    case 'explain_chronology':
+      return 'Traced chronological range to supporting evidence';
+    case 'trace_evidence':
+      return 'Verified supporting field notes and lab records';
+    case 'find_related_evidence':
+      return 'Checked neighboring stratigraphic contexts';
+    case 'compare_interpretations':
+      return 'Compared competing site interpretations';
+    case 'identify_missing_evidence':
+      return 'Checked undated finds and contested relations';
     case 'query_excavation_graph':
       return 'Reviewed stratigraphic sequence and contexts';
     case 'search_field_notes':

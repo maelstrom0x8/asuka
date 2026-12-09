@@ -2,6 +2,28 @@ import { GitCommitHorizontal } from 'lucide-react';
 import { useContextEvidenceChain } from '../api/queries';
 import { usePreferences } from '../preferences';
 import { formatBoundWindow } from './matrixLayout';
+import {
+  formatLifecycleStage,
+  formatObservationStatus,
+  formatSampleAdmissibility,
+} from './domainLabels';
+
+function formatConstraintHeadline(summary: string): string {
+  return summary
+    .replaceAll('PRIMARY_DEPOSITION', 'Primary deposition')
+    .replaceAll('CONSTRUCTION_MATERIAL', 'Construction material')
+    .replaceAll('USE_PHASE_DEPOSIT', 'In-situ deposit')
+    .replaceAll('SEALING_HORIZON', 'Sealing horizon')
+    .replaceAll('CONTAINED_WITHIN', 'contained within')
+    .replaceAll('EQUIVALENT_INTERVAL', 'equivalent to')
+    .replaceAll('CONTEMPORARY_WITH', 'contemporary with')
+    .replaceAll('CORRELATES_WITH', 'correlates with')
+    .replaceAll(' ABOVE ', ' above ')
+    .replaceAll(' CUTS ', ' cuts ')
+    .replaceAll(' FILLS ', ' fills ')
+    .replaceAll(' SEALS ', ' seals ')
+    .replaceAll(' ABUTS ', ' abuts ');
+}
 
 export default function EvidenceChainPanel({
   excavationId,
@@ -22,40 +44,17 @@ export default function EvidenceChainPanel({
       <div className="ak-panel-head">
         <span className="ak-subtle-label">
           <GitCommitHorizontal size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-          Evidence chain · Context {trace.contextCode}
+          Dating evidence · Context {trace.contextCode}
         </span>
-        <span className="mono ak-muted-sm">{trace.runId.slice(0, 12)}</span>
+        <span className="ak-muted-sm">{trace.isFeasible ? 'Consistent' : 'Conflict'}</span>
       </div>
 
       {trace.bounds.length > 0 && (
         <div className="ak-outcomes">
           {trace.bounds.map((b) => (
             <div key={b.stage} className="ak-outcome-row mono">
-              <span>{b.stage}</span>
+              <span>{formatLifecycleStage(b.stage)}</span>
               <span>{formatBoundWindow(b, preferences.dateNotation)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {trace.boundPaths.length > 0 && (
-        <div className="ak-claim-actions" style={{ marginTop: 8 }}>
-          <div className="ak-subtle-label">Bound provenance paths ({trace.boundPaths.length})</div>
-          {trace.boundPaths.map((path) => (
-            <div key={path.boundName} className="ak-claim-row">
-              <div style={{ minWidth: 0 }}>
-                <div className="ak-claim-title mono">{path.boundName}</div>
-                <div className="ak-muted-sm mono">{path.fromTimePoint} → {path.toTimePoint}</div>
-                {path.steps.map((step, index) => (
-                  <div key={`${path.boundName}-${index}`} className="ak-muted-sm">
-                    {step.source.entityType === 'LIFECYCLE_INVARIANT'
-                      ? 'Lifecycle invariant'
-                      : `${step.source.entityType} · ${step.source.entityId}`}
-                    {' · '}{step.source.summary} ({step.edgeWeight})
-                  </div>
-                ))}
-              </div>
-              <span className="mono ak-muted-sm">{path.pathWeight}</span>
             </div>
           ))}
         </div>
@@ -63,14 +62,13 @@ export default function EvidenceChainPanel({
 
       {trace.constrainingClaims.length > 0 && (
         <div className="ak-claim-actions" style={{ marginTop: 8 }}>
-          <div className="ak-subtle-label">Accepted constraints ({trace.constrainingClaims.length})</div>
+          <div className="ak-subtle-label">Supporting relations & dates ({trace.constrainingClaims.length})</div>
           {trace.constrainingClaims.map((item) => (
             <div key={item.entityId} className="ak-claim-row">
               <div>
-                <div className="ak-claim-title mono">{item.relationshipPath}</div>
+                <div className="ak-claim-title">{formatConstraintHeadline(item.summary)}</div>
                 {item.sourceQuote && <div className="ak-muted-sm">"{item.sourceQuote}"</div>}
               </div>
-              <span className="mono ak-muted-sm">{item.entityId}</span>
             </div>
           ))}
         </div>
@@ -78,15 +76,14 @@ export default function EvidenceChainPanel({
 
       {trace.supportingObservations.length > 0 && (
         <div className="ak-claim-actions" style={{ marginTop: 8 }}>
-          <div className="ak-subtle-label">Source observations ({trace.supportingObservations.length})</div>
+          <div className="ak-subtle-label">Field notes ({trace.supportingObservations.length})</div>
           {trace.supportingObservations.map((note) => (
             <div key={note.entityId} className="ak-claim-row">
               <div>
-                <div className="ak-claim-title mono">{note.entityId}</div>
-                <div className="ak-muted-sm">{note.summary}</div>
-                <div className="ak-muted-sm">{note.sourceQuote}</div>
+                <div className="ak-claim-title">{note.summary}</div>
+                <div className="ak-muted-sm">"{note.sourceQuote}"</div>
               </div>
-              <span className="mono ak-muted-sm">{note.status}</span>
+              <span className="ak-muted-sm">{formatObservationStatus(note.status)}</span>
             </div>
           ))}
         </div>
@@ -94,25 +91,14 @@ export default function EvidenceChainPanel({
 
       {trace.laboratoryRecords.length > 0 && (
         <div className="ak-claim-actions" style={{ marginTop: 8 }}>
-          <div className="ak-subtle-label">Laboratory records ({trace.laboratoryRecords.length})</div>
+          <div className="ak-subtle-label">Laboratory dates ({trace.laboratoryRecords.length})</div>
           {trace.laboratoryRecords.map((rec) => (
             <div key={rec.entityId} className="ak-claim-row">
               <div>
                 <div className="ak-claim-title mono">{rec.summary}</div>
                 {rec.sourceQuote && <div className="ak-muted-sm mono">{rec.sourceQuote}</div>}
               </div>
-              <span className="mono ak-muted-sm">{rec.status}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {trace.uncertainties.length > 0 && (
-        <div className="ak-notes-block" style={{ marginTop: 8 }}>
-          <div className="ak-subtle-label">Uncertainties ({trace.uncertainties.length})</div>
-          {trace.uncertainties.map((u, idx) => (
-            <div key={idx} className="ak-muted-sm">
-              {u}
+              <span className="ak-muted-sm">{formatSampleAdmissibility(rec.status)}</span>
             </div>
           ))}
         </div>

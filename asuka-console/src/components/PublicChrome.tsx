@@ -43,9 +43,9 @@ export function PublicHeader() {
         </div>
 
         <div className="lp-header-right">
-          <span className="lp-version mono">v0.1.0</span>
+          <span className="lp-version mono">{__APP_VERSION__}</span>
           <a
-            href="https://github.com/iohaus/asuka"
+            href="https://github.com/maelstrom0x8/asuka"
             target="_blank"
             rel="noreferrer"
             className="lp-icon-link"
@@ -92,7 +92,7 @@ export function PublicFooter() {
             <div className="lp-footer-head">Resources</div>
             <Link to="/guide" className="lp-footer-link">Field Guide</Link>
             <a
-              href="https://github.com/iohaus/asuka"
+              href="https://github.com/maelstrom0x8/asuka"
               target="_blank"
               rel="noreferrer"
               className="lp-footer-link"

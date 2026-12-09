@@ -752,6 +752,14 @@
   box-shadow: 0 10px 30px rgba(2, 8, 18, 0.7), 0 0 20px rgba(221, 241, 62, 0.25);
 }
 
+.ak-agent-fab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
 .ak-agent-fab-dot {
   width: 7px;
   height: 7px;
@@ -943,7 +951,6 @@
   color: #b7eab9;
 }
 
-.ak-drawer-backdrop,
 .ak-modal-backdrop {
   position: fixed;
   inset: 0;
