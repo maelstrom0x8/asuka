@@ -28,6 +28,7 @@ data/excavation-store/.relate.lock
 data/excavation-store/.relate.writer
 data/excavation-store/wal/.relate.lock
 data/excavation-store/wal/.relate.writer
+asuka-app/data/
 
 # Built Visual Studio Code Extensions
 *.vsix
